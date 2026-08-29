@@ -572,6 +572,7 @@
             </div>
 
             <div class="stat-value">
+
               <span id="currentWeight">
                 —
               </span>
@@ -579,6 +580,7 @@
               <span class="unit">
                 kg
               </span>
+
             </div>
 
           </div>
@@ -1196,6 +1198,8 @@
         >
 
 
+        <!-- DATE -->
+
         <label>
 
           Date
@@ -1208,6 +1212,8 @@
 
         </label>
 
+
+        <!-- MEAL NAME -->
 
         <label>
 
@@ -1223,6 +1229,8 @@
         </label>
 
 
+        <!-- DESCRIPTION -->
+
         <label>
 
           Description
@@ -1234,6 +1242,58 @@
 
         </label>
 
+
+        <!-- =================================================
+             CHATGPT MEAL ORGANIZER
+        ================================================== -->
+
+        <div class="ai-organizer-box">
+
+          <div class="eyebrow">
+            CHATGPT MEAL ORGANIZER
+          </div>
+
+          <h3>
+            Paste your meal breakdown
+          </h3>
+
+          <p class="muted">
+            Paste the nutrition breakdown from ChatGPT
+            and Calri will automatically organize the
+            meals and add them to your log.
+          </p>
+
+
+          <textarea
+            id="chatGPTMealText"
+            placeholder="Example:
+
+Breakfast
+
+100g white rice — 130 kcal — 2.7g protein — 28g carbs
+2 eggs — 140 kcal — 12g protein — 1g carbs
+
+Lunch
+
+100g rice — 130 kcal — 2.7g protein — 28g carbs
+100g beef broccoli — 180 kcal — 20g protein — 8g carbs"
+          ></textarea>
+
+
+          <button
+            type="button"
+            class="secondary-button"
+            id="organizeChatGPTMeals"
+          >
+            Organize & Add Meals
+          </button>
+
+        </div>
+
+
+        <!-- =================================================
+             MANUAL NUTRITION ENTRY
+        ================================================== -->
 
         <div class="form-grid">
 
