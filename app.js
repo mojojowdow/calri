@@ -1,4031 +1,1457 @@
-/* =========================================================
-   CALRI — COMPLETE APP.JS
-   FULL REPLACEMENT
-========================================================= */
+const API_URL = "https://script.google.com/macros/s/AKfycbwL4qNqWTN6Xo2ClnvqWTsLdvieSy2BfGMkMw7Ge657JEYuIFR49qQr9kpXE8XGDmvlFg/exec";
 
+const state = {
+  profile: null,
+  meals: [],
+  weights: [],
+  settings: {},
+  currentPage: "todayPage",
+  editingMealId: null,
+  estimatedMeal: null
+};
 
-/* =========================================================
-   CONFIGURATION
-========================================================= */
+const LOCAL_KEY = "calri_state_v1";
 
-const STORAGE_KEY = "calri-v1";
+function $(id) {
+  return document.getElementById(id);
+}
 
-const API_URL =
-  "https://script.google.com/macros/s/AKfycbwL4qNqWTN6Xo2ClnvqWTsLdvieSy2BfGMkMw7Ge657JEYuIFR49qQr9kpXE8XGDmvlFg/exec";
+function show(element) {
+  if (element) element.classList.remove("hidden");
+}
 
+function hide(element) {
+  if (element) element.classList.add("hidden");
+}
 
-/* =========================================================
-   DEFAULT STATE
-========================================================= */
+function todayString() {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
 
-const DEFAULT_STATE = {
+function formatDate(dateString) {
+  if (!dateString) return "";
 
-  profile: {
+  const date = new Date(`${dateString}T00:00:00`);
+
+  if (Number.isNaN(date.getTime())) {
+    return dateString;
+  }
+
+  return date.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric"
+  });
+}
+
+function number(value, fallback = 0) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function round(value, decimals = 1) {
+  const multiplier = Math.pow(10, decimals);
+  return Math.round(number(value) * multiplier) / multiplier;
+}
+
+function generateId(prefix) {
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
+}
+
+function saveLocalState() {
+  try {
+    localStorage.setItem(LOCAL_KEY, JSON.stringify(state));
+  } catch (error) {
+    console.warn("Could not save local state.", error);
+  }
+}
+
+function loadLocalState() {
+  try {
+    const saved = localStorage.getItem(LOCAL_KEY);
+
+    if (!saved) return;
+
+    const parsed = JSON.parse(saved);
+
+    if (!parsed || typeof parsed !== "object") return;
+
+    if (parsed.profile) {
+      state.profile = parsed.profile;
+    }
+
+    if (Array.isArray(parsed.meals)) {
+      state.meals = parsed.meals;
+    }
+
+    if (Array.isArray(parsed.weights)) {
+      state.weights = parsed.weights;
+    }
+
+    if (parsed.settings && typeof parsed.settings === "object") {
+      state.settings = parsed.settings;
+    }
+  } catch (error) {
+    console.warn("Could not load local state.", error);
+  }
+}
+
+async function apiRequest(action, data = {}) {
+  const params = new URLSearchParams();
+
+  params.set("action", action);
+
+  Object.keys(data).forEach(key => {
+    const value = data[key];
+
+    if (value !== undefined && value !== null) {
+      params.set(
+        key,
+        typeof value === "object"
+          ? JSON.stringify(value)
+          : String(value)
+      );
+    }
+  });
+
+  const url = `${API_URL}?${params.toString()}`;
+
+  const response = await fetch(url, {
+    method: "GET",
+    redirect: "follow"
+  });
+
+  if (!response.ok) {
+    throw new Error(`Request failed: ${response.status}`);
+  }
+
+  const text = await response.text();
+
+  let result;
+
+  try {
+    result = JSON.parse(text);
+  } catch {
+    throw new Error("The Apps Script returned an invalid response.");
+  }
+
+  if (result && result.success === false) {
+    throw new Error(result.error || "The server returned an error.");
+  }
+
+  return result;
+}
+
+let toastTimer = null;
+
+function toast(message) {
+  const element = $("toast");
+
+  if (!element) return;
+
+  element.textContent = message;
+  show(element);
+
+  clearTimeout(toastTimer);
+
+  toastTimer = setTimeout(() => {
+    hide(element);
+  }, 2800);
+}
+
+function showPage(pageId) {
+  document.querySelectorAll(".page").forEach(page => {
+    page.classList.toggle("active", page.id === pageId);
+  });
+
+  document.querySelectorAll(".nav-item").forEach(item => {
+    item.classList.toggle(
+      "active",
+      item.dataset.page === pageId
+    );
+  });
+
+  state.currentPage = pageId;
+
+  if (pageId === "todayPage") renderToday();
+  if (pageId === "mealsPage") renderMeals();
+  if (pageId === "progressPage") renderProgress();
+  if (pageId === "settingsPage") renderSettings();
+}
+
+function setupNavigation() {
+  document.querySelectorAll(".nav-item").forEach(button => {
+    button.addEventListener("click", () => {
+      const page = button.dataset.page;
+
+      if (page) {
+        showPage(page);
+      }
+    });
+  });
+
+  $("viewAllMeals")?.addEventListener("click", () => {
+    showPage("mealsPage");
+  });
+}
+
+function openModal(id) {
+  const modal = $(id);
+
+  if (!modal) return;
+
+  show(modal);
+  modal.setAttribute("aria-hidden", "false");
+}
+
+function closeModal(id) {
+  const modal = $(id);
+
+  if (!modal) return;
+
+  hide(modal);
+  modal.setAttribute("aria-hidden", "true");
+}
+
+function setupModals() {
+  document.querySelectorAll("[data-close-modal]").forEach(button => {
+    button.addEventListener("click", () => {
+      closeModal(button.dataset.closeModal);
+    });
+  });
+
+  document.querySelectorAll(".modal").forEach(modal => {
+    modal.addEventListener("click", event => {
+      if (event.target === modal) {
+        closeModal(modal.id);
+      }
+    });
+  });
+
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape") return;
+
+    document.querySelectorAll(".modal:not(.hidden)").forEach(modal => {
+      closeModal(modal.id);
+    });
+  });
+}
+
+function getProfile() {
+  if (state.profile && typeof state.profile === "object") {
+    return state.profile;
+  }
+
+  return {
+    id: "default",
     name: "",
     age: "",
     sex: "",
     height: "",
     weight: "",
     goalWeight: "",
-    activity: "",
+    activity: "sedentary",
     deficit: 500,
     proteinMethod: "current",
     customProtein: ""
-  },
+  };
+}
 
-  meals: [],
+function calculateBMR(profile) {
+  const age = number(profile.age);
+  const weight = number(profile.weight);
+  const height = number(profile.height);
 
-  weights: [],
-
-  settings: {
-    theme: "default",
-    darkMode: false
+  if (age <= 0 || weight <= 0 || height <= 0) {
+    return 0;
   }
 
-};
+  let bmr;
 
-
-let state = loadState();
-
-
-/* =========================================================
-   STORAGE
-========================================================= */
-
-function loadState() {
-
-  try {
-
-    const saved =
-      localStorage.getItem(STORAGE_KEY);
-
-    if (!saved) {
-
-      return structuredClone(
-        DEFAULT_STATE
-      );
-
-    }
-
-    const parsed =
-      JSON.parse(saved);
-
-    return {
-
-      ...structuredClone(
-        DEFAULT_STATE
-      ),
-
-      ...parsed,
-
-      profile: {
-        ...DEFAULT_STATE.profile,
-        ...(parsed.profile || {})
-      },
-
-      meals:
-        Array.isArray(parsed.meals)
-          ? parsed.meals
-          : [],
-
-      weights:
-        Array.isArray(parsed.weights)
-          ? parsed.weights
-          : [],
-
-      settings: {
-        ...DEFAULT_STATE.settings,
-        ...(parsed.settings || {})
-      }
-
-    };
-
-  } catch (error) {
-
-    console.error(
-      "Calri: Could not load saved data.",
-      error
-    );
-
-    return structuredClone(
-      DEFAULT_STATE
-    );
-
+  if (String(profile.sex).toLowerCase() === "male") {
+    bmr =
+      10 * weight +
+      6.25 * height -
+      5 * age +
+      5;
+  } else {
+    bmr =
+      10 * weight +
+      6.25 * height -
+      5 * age -
+      161;
   }
 
+  return Math.max(0, Math.round(bmr));
 }
 
-
-function saveState() {
-
-  try {
-
-    localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify(state)
-    );
-
-  } catch (error) {
-
-    console.error(
-      "Calri: Could not save data.",
-      error
-    );
-
-  }
-
-}
-
-
-/* =========================================================
-   BASIC UTILITIES
-========================================================= */
-
-function getToday() {
-
-  const now =
-    new Date();
-
-  const year =
-    now.getFullYear();
-
-  const month =
-    String(
-      now.getMonth() + 1
-    ).padStart(2, "0");
-
-  const day =
-    String(
-      now.getDate()
-    ).padStart(2, "0");
-
-  return `${year}-${month}-${day}`;
-
-}
-
-
-function formatDate(date) {
-
-  if (!date) {
-    return "";
-  }
-
-  const parts =
-    String(date).split("-");
-
-  if (parts.length !== 3) {
-    return date;
-  }
-
-  return `${parts[1]}/${parts[2]}/${parts[0]}`;
-
-}
-
-
-function formatNumber(value) {
-
-  const number =
-    Number(value);
-
-  if (!Number.isFinite(number)) {
-    return "0";
-  }
-
-  return Math.round(number)
-    .toLocaleString();
-
-}
-
-
-function setText(id, value) {
-
-  const element =
-    document.getElementById(id);
-
-  if (element) {
-    element.textContent =
-      value;
-  }
-
-}
-
-
-function setValue(id, value) {
-
-  const element =
-    document.getElementById(id);
-
-  if (element) {
-    element.value =
-      value ?? "";
-  }
-
-}
-
-
-function getValue(id) {
-
-  const element =
-    document.getElementById(id);
-
-  return element
-    ? element.value
-    : "";
-
-}
-
-
-function updateProgressBar(
-  id,
-  percentage
-) {
-
-  const element =
-    document.getElementById(id);
-
-  if (!element) {
-    return;
-  }
-
-  const value =
-    Math.min(
-      100,
-      Math.max(
-        0,
-        Number(percentage) || 0
-      )
-    );
-
-  element.style.width =
-    `${value}%`;
-
-  element.setAttribute(
-    "aria-valuenow",
-    value
-  );
-
-}
-
-
-function escapeHtml(value) {
-
-  return String(
-    value ?? ""
-  )
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#039;");
-
-}
-
-
-/* =========================================================
-   TOAST
-========================================================= */
-
-function showToast(message) {
-
-  const toast =
-    document.getElementById("toast");
-
-  if (!toast) {
-    return;
-  }
-
-  toast.textContent =
-    message;
-
-  toast.classList.remove(
-    "hidden"
-  );
-
-  toast.classList.add(
-    "show"
-  );
-
-  clearTimeout(
-    showToast.timer
-  );
-
-  showToast.timer =
-    setTimeout(
-      function () {
-
-        toast.classList.remove(
-          "show"
-        );
-
-        toast.classList.add(
-          "hidden"
-        );
-
-      },
-      2500
-    );
-
-}
-
-
-/* =========================================================
-   GOOGLE SHEETS
-========================================================= */
-
-async function postToCloud(
-  action,
-  data = {}
-) {
-
-  if (
-    !API_URL ||
-    API_URL ===
-      "PASTE_YOUR_WEB_APP_URL_HERE"
-  ) {
-
-    return null;
-
-  }
-
-  try {
-
-    const response =
-      await fetch(
-        API_URL,
-        {
-          method: "POST",
-
-          headers: {
-            "Content-Type":
-              "text/plain;charset=utf-8"
-          },
-
-          body: JSON.stringify({
-            action,
-            ...data
-          })
-        }
-      );
-
-    if (!response.ok) {
-      throw new Error(
-        `HTTP ${response.status}`
-      );
-    }
-
-    return await response.json();
-
-  } catch (error) {
-
-    console.error(
-      "Calri cloud sync failed:",
-      error
-    );
-
-    return null;
-
-  }
-
-}
-
-
-async function getCloudData() {
-
-  if (
-    !API_URL ||
-    API_URL ===
-      "PASTE_YOUR_WEB_APP_URL_HERE"
-  ) {
-
-    return null;
-
-  }
-
-  try {
-
-    const response =
-      await fetch(API_URL);
-
-    if (!response.ok) {
-      throw new Error(
-        `HTTP ${response.status}`
-      );
-    }
-
-    const result =
-      await response.json();
-
-    if (
-      result &&
-      result.status === "success"
-    ) {
-
-      return result.data;
-
-    }
-
-  } catch (error) {
-
-    console.error(
-      "Calri: Could not retrieve cloud data.",
-      error
-    );
-
-  }
-
-  return null;
-
-}
-
-
-/* =========================================================
-   PROFILE
-========================================================= */
-
-async function saveProfile() {
-
-  saveState();
-
-  await postToCloud(
-    "saveProfile",
-    {
-      profile: state.profile
-    }
-  );
-
-}
-
-
-function loadProfileIntoForm() {
-
-  const profile =
-    state.profile;
-
-  setValue(
-    "name",
-    profile.name
-  );
-
-  setValue(
-    "age",
-    profile.age
-  );
-
-  setValue(
-    "sex",
-    profile.sex
-  );
-
-  setValue(
-    "height",
-    profile.height
-  );
-
-  setValue(
-    "weight",
-    profile.weight
-  );
-
-  setValue(
-    "goalWeight",
-    profile.goalWeight
-  );
-
-  setValue(
-    "activity",
-    profile.activity
-  );
-
-  setValue(
-    "deficit",
-    profile.deficit
-  );
-
-  setValue(
-    "proteinMethod",
-    profile.proteinMethod
-  );
-
-  setValue(
-    "customProtein",
-    profile.customProtein
-  );
-
-}
-
-
-/* =========================================================
-   MEALS
-========================================================= */
-
-async function addMeal(mealData) {
-
-  const meal = {
-
-    id:
-      mealData.id ||
-      (
-        typeof crypto !== "undefined" &&
-        crypto.randomUUID
-          ? crypto.randomUUID()
-          : String(Date.now())
-      ),
-
-    date:
-      mealData.date ||
-      getToday(),
-
-    created:
-      mealData.created ||
-      Date.now(),
-
-    name:
-      mealData.name ||
-      "Meal",
-
-    description:
-      mealData.description ||
-      "",
-
-    calories:
-      Number(
-        mealData.calories
-      ) || 0,
-
-    protein:
-      Number(
-        mealData.protein
-      ) || 0,
-
-    carbs:
-      Number(
-        mealData.carbs
-      ) || 0
-
+function activityMultiplier(activity) {
+  const values = {
+    sedentary: 1.2,
+    light: 1.375,
+    moderate: 1.55,
+    very: 1.725,
+    extra_active: 1.9
   };
 
-
-  state.meals.push(
-    meal
-  );
-
-  saveState();
-
-  await postToCloud(
-    "saveMeal",
-    {
-      meal
-    }
-  );
-
-  renderAll();
-
-  return meal;
-
+  return values[activity] || 1.2;
 }
 
+function calculateTDEE(profile) {
+  const bmr = calculateBMR(profile);
 
-function getMealsForDate(
-  date = getToday()
-) {
+  if (!bmr) return 0;
 
-  return state.meals.filter(
-    meal =>
-      String(meal.date) ===
-      String(date)
+  return Math.round(
+    bmr * activityMultiplier(profile.activity)
   );
-
 }
 
+function calculateCalorieTarget(profile) {
+  const tdee = calculateTDEE(profile);
+  const deficit = number(profile.deficit, 500);
 
-function getDailyTotals(
-  date = getToday()
-) {
+  if (!tdee) return 0;
 
-  return getMealsForDate(
-    date
-  ).reduce(
+  return Math.max(0, Math.round(tdee - deficit));
+}
 
-    function (
-      totals,
-      meal
-    ) {
+function calculateProteinTarget(profile) {
+  const method = profile.proteinMethod || "current";
 
-      totals.calories +=
-        Number(
-          meal.calories
-        ) || 0;
+  if (method === "custom") {
+    return Math.max(
+      0,
+      round(number(profile.customProtein), 1)
+    );
+  }
 
-      totals.protein +=
-        Number(
-          meal.protein
-        ) || 0;
+  let weight;
 
-      totals.carbs +=
-        Number(
-          meal.carbs
-        ) || 0;
+  if (method === "goal") {
+    weight = number(profile.goalWeight);
+  } else {
+    weight = number(profile.weight);
+  }
+
+  if (!weight) return 0;
+
+  return round(weight * 1.6, 1);
+}
+
+function getTodaysMeals() {
+  const today = todayString();
+
+  return state.meals.filter(meal => {
+    return String(meal.date || "").slice(0, 10) === today;
+  });
+}
+
+function calculateTodayTotals() {
+  return getTodaysMeals().reduce(
+    (totals, meal) => {
+      totals.calories += number(meal.calories);
+      totals.protein += number(meal.protein);
+      totals.carbs += number(meal.carbs);
 
       return totals;
-
     },
-
     {
       calories: 0,
       protein: 0,
       carbs: 0
     }
-
   );
-
 }
 
+function renderToday() {
+  const profile = getProfile();
+  const totals = calculateTodayTotals();
 
-async function deleteMeal(
-  mealId
-) {
+  const calorieTarget = calculateCalorieTarget(profile);
+  const proteinTarget = calculateProteinTarget(profile);
 
-  state.meals =
-    state.meals.filter(
-      meal =>
-        meal.id !== mealId
-    );
-
-  saveState();
-
-  renderAll();
-
-  showToast(
-    "Meal deleted."
-  );
-
-}
-
-
-/* =========================================================
-   WEIGHT
-========================================================= */
-
-async function addWeight(
-  weight,
-  date = getToday()
-) {
-
-  weight =
-    Number(weight);
-
-  if (
-    !weight ||
-    weight <= 0
-  ) {
-
-    return;
-
-  }
-
-  const existingIndex =
-    state.weights.findIndex(
-      entry =>
-        String(entry.date) ===
-        String(date)
-    );
-
-  const entry = {
-
-    date,
-
-    weight,
-
-    created:
-      Date.now()
-
-  };
-
-
-  if (
-    existingIndex >= 0
-  ) {
-
-    state.weights[
-      existingIndex
-    ] = entry;
-
-  } else {
-
-    state.weights.push(
-      entry
-    );
-
-  }
-
-
-  state.weights.sort(
-    (a, b) =>
-      String(a.date)
-        .localeCompare(
-          String(b.date)
-        )
-  );
-
-
-  state.profile.weight =
-    weight;
-
-  saveState();
-
-  await postToCloud(
-    "saveWeight",
-    {
-      weight: entry
-    }
-  );
-
-  await postToCloud(
-    "saveProfile",
-    {
-      profile: state.profile
-    }
-  );
-
-  renderAll();
-
-}
-
-
-function getLatestWeight() {
-
-  if (
-    !state.weights.length
-  ) {
-
-    return (
-      Number(
-        state.profile.weight
-      ) || 0
-    );
-
-  }
-
-  const sorted =
-    [...state.weights].sort(
-      (a, b) =>
-        String(b.date)
-          .localeCompare(
-            String(a.date)
-          )
-    );
-
-  return (
-    Number(
-      sorted[0].weight
-    ) || 0
-  );
-
-}
-
-
-/* =========================================================
-   CALORIE CALCULATIONS
-========================================================= */
-
-function calculateBMR() {
-
-  const weight =
-    Number(
-      state.profile.weight
-    );
-
-  const height =
-    Number(
-      state.profile.height
-    );
-
-  const age =
-    Number(
-      state.profile.age
-    );
-
-  const sex =
-    String(
-      state.profile.sex
-    ).toLowerCase();
-
-  if (
-    !weight ||
-    !height ||
-    !age
-  ) {
-
-    return 0;
-
-  }
-
-  if (
-    sex === "male" ||
-    sex === "m"
-  ) {
-
-    return (
-      10 * weight +
-      6.25 * height -
-      5 * age +
-      5
-    );
-
-  }
-
-  if (
-    sex === "female" ||
-    sex === "f"
-  ) {
-
-    return (
-      10 * weight +
-      6.25 * height -
-      5 * age -
-      161
-    );
-
-  }
-
-  return 0;
-
-}
-
-
-function getActivityMultiplier() {
-
-  const activity =
-    String(
-      state.profile.activity
-    ).toLowerCase();
-
-  const multipliers = {
-
-    sedentary: 1.2,
-
-    lightly_active: 1.375,
-
-    light: 1.375,
-
-    moderately_active: 1.55,
-
-    moderate: 1.55,
-
-    very_active: 1.725,
-
-    very: 1.725,
-
-    extra_active: 1.9
-
-  };
-
-  return (
-    multipliers[activity] ||
-    1.2
-  );
-
-}
-
-
-function calculateTDEE() {
-
-  const bmr =
-    calculateBMR();
-
-  if (!bmr) {
-    return 0;
-  }
-
-  return Math.round(
-    bmr *
-    getActivityMultiplier()
-  );
-
-}
-
-
-function calculateCalorieTarget() {
-
-  const tdee =
-    calculateTDEE();
-
-  if (!tdee) {
-    return 0;
-  }
-
-  const deficit =
-    Number(
-      state.profile.deficit
-    ) || 500;
-
-  return Math.max(
+  const calorieRemaining = Math.max(
     0,
-    Math.round(
-      tdee - deficit
-    )
+    calorieTarget - totals.calories
   );
 
-}
-
-
-function calculateProteinTarget() {
-
-  const profile =
-    state.profile;
-
-  if (
-    profile.proteinMethod ===
-    "custom"
-  ) {
-
-    return Math.round(
-      Number(
-        profile.customProtein
-      ) || 0
-    );
-
-  }
-
-  const weight =
-    Number(
-      profile.weight
-    );
-
-  if (!weight) {
-    return 0;
-  }
-
-  return Math.round(
-    weight * 1.6
+  const proteinRemaining = Math.max(
+    0,
+    proteinTarget - totals.protein
   );
 
-}
-
-
-/* =========================================================
-   WEIGHT PROGRESS
-========================================================= */
-
-function calculateWeightProgress() {
-
-  const current =
-    getLatestWeight();
-
-  const goal =
-    Number(
-      state.profile.goalWeight
-    ) || 0;
-
-  const startingWeights =
-    state.weights.length
-      ? [...state.weights]
-          .sort(
-            (a, b) =>
-              String(a.date)
-                .localeCompare(
-                  String(b.date)
-                )
-          )
-      : [];
-
-  const starting =
-    startingWeights.length
-      ? Number(
-          startingWeights[0].weight
-        )
-      : Number(
-          state.profile.weight
-        ) || 0;
-
-  if (
-    !current ||
-    !goal ||
-    !starting ||
-    starting === goal
-  ) {
-
-    return {
-      percent: 0,
-      lost: 0,
-      remaining: Math.max(
-        0,
-        current - goal
-      )
-    };
-
-  }
-
-  const total =
-    Math.abs(
-      starting - goal
-    );
-
-  const progress =
-    Math.abs(
-      starting - current
-    );
-
-  let percent =
-    total
-      ? (
-          progress /
-          total
-        ) * 100
+  const caloriePercent =
+    calorieTarget > 0
+      ? Math.min(100, (totals.calories / calorieTarget) * 100)
       : 0;
 
-  percent =
-    Math.min(
-      100,
-      Math.max(
-        0,
-        percent
-      )
-    );
+  const proteinPercent =
+    proteinTarget > 0
+      ? Math.min(100, (totals.protein / proteinTarget) * 100)
+      : 0;
 
-  return {
-
-    percent,
-
-    lost:
-      Math.max(
-        0,
-        starting - current
-      ),
-
-    remaining:
-      Math.max(
-        0,
-        current - goal
-      )
-
-  };
-
-}
-
-
-/* =========================================================
-   GREETING
-========================================================= */
-
-function updateGreeting() {
-
-  const hour =
-    new Date().getHours();
-
-  let greeting =
-    "Good morning";
-
-  if (hour >= 12 && hour < 18) {
-
-    greeting =
-      "Good afternoon";
-
-  } else if (hour >= 18) {
-
-    greeting =
-      "Good evening";
-
+  if ($("caloriesConsumed")) {
+    $("caloriesConsumed").textContent = Math.round(totals.calories);
   }
 
-  const name =
-    String(
-      state.profile.name ||
-      ""
-    ).trim();
-
-  const element =
-    document.getElementById(
-      "greeting"
-    );
-
-  if (!element) {
-    return;
+  if ($("calorieTarget")) {
+    $("calorieTarget").textContent = calorieTarget || "—";
   }
 
-  element.textContent =
-    name
-      ? `${greeting}, ${name}`
-      : greeting;
+  if ($("caloriesRemaining")) {
+    $("caloriesRemaining").textContent =
+      Math.round(calorieRemaining);
+  }
 
-}
+  if ($("proteinConsumed")) {
+    $("proteinConsumed").textContent =
+      `${round(totals.protein)} g`;
+  }
 
+  if ($("proteinRemaining")) {
+    $("proteinRemaining").textContent =
+      `${round(proteinRemaining)} g`;
+  }
 
-/* =========================================================
-   DASHBOARD
-========================================================= */
+  if ($("proteinTarget")) {
+    $("proteinTarget").textContent =
+      proteinTarget || "—";
+  }
 
-function updateDashboard() {
+  if ($("carbsConsumed")) {
+    $("carbsConsumed").textContent =
+      `${round(totals.carbs)} g`;
+  }
 
-  const totals =
-    getDailyTotals();
+  if ($("calorieProgress")) {
+    $("calorieProgress").style.width =
+      `${caloriePercent}%`;
+  }
 
-  const calorieTarget =
-    calculateCalorieTarget();
-
-  const proteinTarget =
-    calculateProteinTarget();
-
-  const calorieRemaining =
-    Math.max(
-      0,
-      calorieTarget -
-      totals.calories
-    );
-
-  const proteinRemaining =
-    Math.max(
-      0,
-      proteinTarget -
-      totals.protein
-    );
-
-
-  setText(
-    "caloriesConsumed",
-    formatNumber(
-      totals.calories
-    )
-  );
-
-  setText(
-    "calorieTarget",
-    formatNumber(
-      calorieTarget
-    )
-  );
-
-  setText(
-    "caloriesRemaining",
-    formatNumber(
-      calorieRemaining
-    )
-  );
-
-  setText(
-    "calorieTargetSmall",
-    calorieTarget
-      ? `${formatNumber(calorieTarget)} kcal`
-      : "—"
-  );
-
-
-  setText(
-    "proteinConsumed",
-    `${Math.round(totals.protein)} g`
-  );
-
-  setText(
-    "proteinRemaining",
-    `${Math.round(proteinRemaining)} g`
-  );
-
-  setText(
-    "proteinTarget",
-    `${Math.round(proteinTarget)} g`
-  );
-
-
-  setText(
-    "carbsConsumed",
-    `${Math.round(totals.carbs)} g`
-  );
-
-
-  updateProgressBar(
-    "calorieProgress",
-    calorieTarget
-      ? (
-          totals.calories /
-          calorieTarget
-        ) * 100
-      : 0
-  );
-
-
-  updateProgressBar(
-    "proteinProgress",
-    proteinTarget
-      ? (
-          totals.protein /
-          proteinTarget
-        ) * 100
-      : 0
-  );
-
+  if ($("proteinProgress")) {
+    $("proteinProgress").style.width =
+      `${proteinPercent}%`;
+  }
 
   renderTodaysMeals();
 
-}
+  const name = String(profile.name || "").trim();
 
-
-/* =========================================================
-   TODAY MEALS
-========================================================= */
-
-function renderTodaysMeals() {
-
-  const container =
-    document.getElementById(
-      "todaysMeals"
-    );
-
-  if (!container) {
-    return;
+  if ($("greeting")) {
+    $("greeting").textContent =
+      name
+        ? `${getGreeting()}, ${name}`
+        : getGreeting();
   }
 
-  const meals =
-    getMealsForDate();
-
-  if (!meals.length) {
-
-    container.innerHTML =
-      `
-        <div class="empty-state">
-          No meals logged today yet.
-        </div>
-      `;
-
-    return;
-
+  if ($("todayDate")) {
+    $("todayDate").textContent =
+      new Date().toLocaleDateString(undefined, {
+        weekday: "long",
+        month: "long",
+        day: "numeric",
+        year: "numeric"
+      });
   }
-
-  const sorted =
-    [...meals].sort(
-      (a, b) =>
-        Number(b.created) -
-        Number(a.created)
-    );
-
-  container.innerHTML =
-    sorted
-      .map(
-        meal =>
-          createMealHTML(
-            meal
-          )
-      )
-      .join("");
-
 }
 
+function getGreeting() {
+  const hour = new Date().getHours();
 
-function createMealHTML(
-  meal
-) {
+  if (hour < 12) return "Good morning";
+  if (hour < 18) return "Good afternoon";
+
+  return "Good evening";
+}
+
+function mealMarkup(meal) {
+  const calories = Math.round(number(meal.calories));
+  const protein = round(number(meal.protein));
+  const carbs = round(number(meal.carbs));
 
   return `
-    <div class="meal-item">
-
-      <div class="meal-item-main">
-
-        <div class="meal-item-title">
-          ${escapeHtml(
-            meal.name
-          )}
+    <div class="meal-item" data-meal-id="${escapeHtml(meal.id || "")}">
+      <div class="meal-main">
+        <div class="meal-name">
+          ${escapeHtml(meal.name || "Meal")}
         </div>
 
         ${
           meal.description
             ? `
-              <div class="meal-item-description">
-                ${escapeHtml(
-                  meal.description
-                )}
+              <div class="meal-description">
+                ${escapeHtml(meal.description)}
               </div>
             `
             : ""
         }
 
-        <div class="meal-item-meta">
-          ${formatNumber(
-            meal.calories
-          )} kcal
+        <div class="meal-meta">
+          ${protein} g protein
           ·
-          ${Number(
-            meal.protein
-          ).toFixed(1)} g protein
-          ·
-          ${Number(
-            meal.carbs
-          ).toFixed(1)} g carbs
+          ${carbs} g carbs
+          ${
+            meal.date
+              ? ` · ${formatDate(String(meal.date).slice(0, 10))}`
+              : ""
+          }
         </div>
-
       </div>
 
-      <button
-        type="button"
-        class="text-button"
-        data-delete-meal="${escapeHtml(
-          meal.id
-        )}"
-      >
-        Delete
-      </button>
-
+      <div class="meal-calories">
+        ${calories} kcal
+      </div>
     </div>
   `;
-
 }
 
+function renderTodaysMeals() {
+  const container = $("todaysMeals");
 
-function renderAllMeals() {
+  if (!container) return;
 
-  const container =
-    document.getElementById(
-      "allMeals"
-    );
+  const meals = getTodaysMeals();
 
-  if (!container) {
+  if (!meals.length) {
+    container.innerHTML = `
+      <div class="empty-state">
+        No meals logged today yet.
+      </div>
+    `;
+
     return;
   }
 
-  if (!state.meals.length) {
-
-    container.innerHTML =
-      `
-        <div class="empty-state">
-          No meals logged yet.
-        </div>
-      `;
-
-    return;
-
-  }
-
-  const sorted =
-    [...state.meals].sort(
-      (a, b) => {
-
-        const dateCompare =
-          String(b.date)
-            .localeCompare(
-              String(a.date)
-            );
-
-        if (
-          dateCompare !== 0
-        ) {
-
-          return dateCompare;
-
-        }
-
-        return (
-          Number(b.created) -
-          Number(a.created)
-        );
-
-      }
-    );
-
-
-  container.innerHTML =
-    sorted
-      .map(
-        meal => `
-
-          <div class="meal-item">
-
-            <div class="meal-item-main">
-
-              <div class="meal-item-date">
-                ${formatDate(
-                  meal.date
-                )}
-              </div>
-
-              <div class="meal-item-title">
-                ${escapeHtml(
-                  meal.name
-                )}
-              </div>
-
-              ${
-                meal.description
-                  ? `
-                    <div class="meal-item-description">
-                      ${escapeHtml(
-                        meal.description
-                      )}
-                    </div>
-                  `
-                  : ""
-              }
-
-              <div class="meal-item-meta">
-                ${formatNumber(
-                  meal.calories
-                )} kcal
-                ·
-                ${Number(
-                  meal.protein
-                ).toFixed(1)} g protein
-                ·
-                ${Number(
-                  meal.carbs
-                ).toFixed(1)} g carbs
-              </div>
-
-            </div>
-
-            <button
-              type="button"
-              class="text-button"
-              data-delete-meal="${escapeHtml(
-                meal.id
-              )}"
-            >
-              Delete
-            </button>
-
-          </div>
-
-        `
+  container.innerHTML = meals
+    .slice()
+    .sort((a, b) =>
+      String(a.created || "").localeCompare(
+        String(b.created || "")
       )
-      .join("");
-
-}
-
-
-/* =========================================================
-   WEIGHT DISPLAY
-========================================================= */
-
-function updateWeightDisplay() {
-
-  const current =
-    getLatestWeight();
-
-  const goal =
-    Number(
-      state.profile.goalWeight
-    ) || 0;
-
-  const progress =
-    calculateWeightProgress();
-
-
-  setText(
-    "currentWeight",
-    current
-      ? current.toFixed(1)
-      : "—"
-  );
-
-  setText(
-    "goalWeightDisplay",
-    goal
-      ? goal.toFixed(1)
-      : "—"
-  );
-
-  setText(
-    "weightLost",
-    progress.lost
-      ? progress.lost.toFixed(1)
-      : "0"
-  );
-
-  setText(
-    "weightRemaining",
-    progress.remaining
-      ? progress.remaining.toFixed(1)
-      : "0"
-  );
-
-  setText(
-    "weightProgressPercent",
-    `${Math.round(
-      progress.percent
-    )}%`
-  );
-
-  updateProgressBar(
-    "weightProgress",
-    progress.percent
-  );
-
-  renderWeightHistory();
-
-}
-
-
-function renderWeightHistory() {
-
-  const container =
-    document.getElementById(
-      "weightHistory"
-    );
-
-  if (!container) {
-    return;
-  }
-
-  if (!state.weights.length) {
-
-    container.innerHTML =
-      `
-        <div class="empty-state">
-          No weight entries yet.
-        </div>
-      `;
-
-    return;
-
-  }
-
-  const sorted =
-    [...state.weights].sort(
-      (a, b) =>
-        String(b.date)
-          .localeCompare(
-            String(a.date)
-          )
-    );
-
-
-  container.innerHTML =
-    sorted
-      .map(
-        entry => `
-
-          <div class="weight-history-item">
-
-            <span>
-              ${formatDate(
-                entry.date
-              )}
-            </span>
-
-            <strong>
-              ${Number(
-                entry.weight
-              ).toFixed(1)} kg
-            </strong>
-
-          </div>
-
-        `
-      )
-      .join("");
-
-}
-
-
-/* =========================================================
-   SETTINGS DISPLAY
-========================================================= */
-
-function updateSettingsDisplay() {
-
-  const bmr =
-    calculateBMR();
-
-  const tdee =
-    calculateTDEE();
-
-  const calories =
-    calculateCalorieTarget();
-
-  const protein =
-    calculateProteinTarget();
-
-
-  setText(
-    "bmrValue",
-    bmr
-      ? `${Math.round(bmr)} kcal`
-      : "—"
-  );
-
-  setText(
-    "tdeeValue",
-    tdee
-      ? `${Math.round(tdee)} kcal`
-      : "—"
-  );
-
-  setText(
-    "calorieTargetValue",
-    calories
-      ? `${Math.round(calories)} kcal`
-      : "—"
-  );
-
-  setText(
-    "proteinTargetValue",
-    protein
-      ? `${Math.round(protein)} g`
-      : "—"
-  );
-
-
-  const theme =
-    document.getElementById(
-      "theme"
-    );
-
-  if (theme) {
-
-    theme.value =
-      state.settings.theme ||
-      "default";
-
-  }
-
-}
-
-
-/* =========================================================
-   THEME
-========================================================= */
-
-function applyTheme() {
-
-  const theme =
-    state.settings.theme ||
-    "default";
-
-  document.body.dataset.theme =
-    theme;
-
-  document.documentElement.dataset.theme =
-    theme;
-
-
-  document.body.classList.toggle(
-    "dark-mode",
-    Boolean(
-      state.settings.darkMode
     )
-  );
-
+    .map(mealMarkup)
+    .join("");
 }
 
+function renderMeals() {
+  const container = $("allMeals");
 
-function setTheme(theme) {
+  if (!container) return;
 
-  state.settings.theme =
-    theme || "default";
-
-  saveState();
-
-  applyTheme();
-
-}
-
-
-/* =========================================================
-   MODALS
-========================================================= */
-
-function openModal(id) {
-
-  const modal =
-    document.getElementById(
-      id
+  const meals = state.meals
+    .slice()
+    .sort((a, b) =>
+      String(b.date || "").localeCompare(
+        String(a.date || "")
+      )
     );
 
-  if (!modal) {
+  if (!meals.length) {
+    container.innerHTML = `
+      <div class="empty-state">
+        No meals logged yet.
+      </div>
+    `;
 
-    console.error(
-      "Calri: Cannot open modal:",
-      id
-    );
-
-    return;
-
-  }
-
-
-  /*
-    IMPORTANT:
-    Support both versions of the
-    modal CSS used by Calri.
-  */
-
-  modal.classList.remove(
-    "hidden"
-  );
-
-  modal.classList.add(
-    "open"
-  );
-
-  modal.classList.add(
-    "active"
-  );
-
-  modal.setAttribute(
-    "aria-hidden",
-    "false"
-  );
-
-
-  if (
-    id === "mealModal"
-  ) {
-
-    const date =
-      document.getElementById(
-        "mealDate"
-      );
-
-    if (
-      date &&
-      !date.value
-    ) {
-
-      date.value =
-        getToday();
-
-    }
-
-  }
-
-
-  if (
-    id === "weightModal"
-  ) {
-
-    const date =
-      document.getElementById(
-        "weightDate"
-      );
-
-    if (
-      date &&
-      !date.value
-    ) {
-
-      date.value =
-        getToday();
-
-    }
-
-  }
-
-}
-
-
-function closeModal(id) {
-
-  const modal =
-    document.getElementById(
-      id
-    );
-
-  if (!modal) {
     return;
   }
 
-  modal.classList.remove(
-    "open"
-  );
-
-  modal.classList.remove(
-    "active"
-  );
-
-  modal.classList.add(
-    "hidden"
-  );
-
-  modal.setAttribute(
-    "aria-hidden",
-    "true"
-  );
-
+  container.innerHTML = meals
+    .map(mealMarkup)
+    .join("");
 }
-
-
-function closePossibleModal(id) {
-
-  closeModal(id);
-
-}
-
-
-/* =========================================================
-   MEAL MODAL
-========================================================= */
 
 function resetMealForm() {
-
-  const form =
-    document.getElementById(
-      "mealForm"
-    );
-
-  if (!form) {
-    return;
-  }
-
-  form.reset();
-
-  setValue(
-    "mealId",
-    ""
-  );
-
-  setValue(
-    "mealDate",
-    getToday()
-  );
-
-}
-
-
-async function handleMealSave(
-  event
-) {
-
-  event.preventDefault();
-
-  const name =
-    getValue(
-      "mealName"
-    ).trim();
-
-  const description =
-    getValue(
-      "mealDescription"
-    ).trim();
-
-  const calories =
-    Number(
-      getValue(
-        "mealCalories"
-      )
-    );
-
-  const protein =
-    Number(
-      getValue(
-        "mealProtein"
-      )
-    ) || 0;
-
-  const carbs =
-    Number(
-      getValue(
-        "mealCarbs"
-      )
-    ) || 0;
-
-  const date =
-    getValue(
-      "mealDate"
-    ) ||
-    getToday();
-
-
-  if (!name) {
-
-    showToast(
-      "Please enter a meal name."
-    );
-
-    return;
-
-  }
-
-
-  if (
-    !Number.isFinite(
-      calories
-    ) ||
-    calories < 0
-  ) {
-
-    showToast(
-      "Please enter valid calories."
-    );
-
-    return;
-
-  }
-
-
-  await addMeal({
-
-    id:
-      getValue(
-        "mealId"
-      ) || undefined,
-
-    name,
-
-    description,
-
-    calories,
-
-    protein,
-
-    carbs,
-
-    date
-
-  });
-
-
-  resetMealForm();
-
-  closeModal(
-    "mealModal"
-  );
-
-  showToast(
-    "Meal saved."
-  );
-
-}
-
-
-/* =========================================================
-   WEIGHT MODAL
-========================================================= */
-
-async function handleWeightSave(
-  event
-) {
-
-  event.preventDefault();
-
-  const weight =
-    Number(
-      getValue(
-        "weightInput"
-      )
-    );
-
-  const date =
-    getValue(
-      "weightDate"
-    ) ||
-    getToday();
-
-
-  if (
-    !Number.isFinite(
-      weight
-    ) ||
-    weight <= 0
-  ) {
-
-    showToast(
-      "Please enter a valid weight."
-    );
-
-    return;
-
-  }
-
-
-  await addWeight(
-    weight,
-    date
-  );
-
-
-  const form =
-    document.getElementById(
-      "weightForm"
-    );
+  const form = $("mealForm");
 
   if (form) {
     form.reset();
   }
 
-  closeModal(
-    "weightModal"
-  );
+  state.editingMealId = null;
 
-  showToast(
-    "Weight saved."
-  );
-
-}
-
-
-/* =========================================================
-   SETTINGS SAVE
-========================================================= */
-
-async function handleSettingsSave(
-  event
-) {
-
-  event.preventDefault();
-
-
-  state.profile.name =
-    getValue("name").trim();
-
-  state.profile.age =
-    getValue("age");
-
-  state.profile.sex =
-    getValue("sex");
-
-  state.profile.height =
-    getValue("height");
-
-  state.profile.weight =
-    getValue("weight");
-
-  state.profile.goalWeight =
-    getValue("goalWeight");
-
-  state.profile.activity =
-    getValue("activity");
-
-  state.profile.deficit =
-    Number(
-      getValue("deficit")
-    ) || 500;
-
-  state.profile.proteinMethod =
-    getValue(
-      "proteinMethod"
-    ) || "current";
-
-  state.profile.customProtein =
-    getValue(
-      "customProtein"
-    );
-
-
-  const theme =
-    getValue(
-      "theme"
-    );
-
-  if (theme) {
-
-    state.settings.theme =
-      theme;
-
+  if ($("mealId")) {
+    $("mealId").value = "";
   }
 
+  if ($("mealDate")) {
+    $("mealDate").value = todayString();
+  }
 
-  saveState();
+  if ($("mealCalories")) {
+    $("mealCalories").value = "";
+  }
 
-  await postToCloud(
-    "saveProfile",
-    {
-      profile:
-        state.profile
-    }
-  );
+  if ($("mealProtein")) {
+    $("mealProtein").value = "";
+  }
 
+  if ($("mealCarbs")) {
+    $("mealCarbs").value = "";
+  }
 
-  applyTheme();
-
-  renderAll();
-
-  showToast(
-    "Settings saved."
-  );
-
+  state.estimatedMeal = null;
 }
 
-
-/* =========================================================
-   NAVIGATION
-========================================================= */
-
-function setupNavigation() {
-
-  const navItems =
-    document.querySelectorAll(
-      ".nav-item"
-    );
-
-  const pages =
-    document.querySelectorAll(
-      ".page"
-    );
-
-
-  navItems.forEach(
-    function (button) {
-
-      button.addEventListener(
-        "click",
-        function () {
-
-          const target =
-            button.dataset.page;
-
-          if (!target) {
-            return;
-          }
-
-
-          navItems.forEach(
-            function (item) {
-
-              item.classList.remove(
-                "active"
-              );
-
-            }
-          );
-
-
-          pages.forEach(
-            function (page) {
-
-              page.classList.remove(
-                "active"
-              );
-
-            }
-          );
-
-
-          button.classList.add(
-            "active"
-          );
-
-
-          const page =
-            document.getElementById(
-              target
-            );
-
-          if (page) {
-
-            page.classList.add(
-              "active"
-            );
-
-          }
-
-        }
-      );
-
-    }
-  );
-
+function openMealModal() {
+  resetMealForm();
+  openModal("mealModal");
 }
-
-
-/* =========================================================
-   MEAL BUTTONS
-========================================================= */
 
 function setupMealButtons() {
-
-  /*
-    Support EVERY Add Meal ID that has
-    existed in the Calri versions.
-  */
-
-  const ids = [
-
-    "quickAddMeal",
-
-    "todayAddMeal",
-
-    "addMealFromToday",
-
-    "mealsAddButton",
-
-    "addMealPageButton",
-
-    "mealsAddButton"
-
-  ];
-
-
-  ids.forEach(
-    function (id) {
-
-      const button =
-        document.getElementById(
-          id
-        );
-
-      if (!button) {
-        return;
-      }
-
-
-      /*
-        Prevent duplicate listeners
-        if the HTML's inline script
-        also attaches one.
-      */
-
-      if (
-        button.dataset.calriMealButton ===
-        "true"
-      ) {
-
-        return;
-
-      }
-
-      button.dataset.calriMealButton =
-        "true";
-
-
-      button.addEventListener(
-        "click",
-        function (event) {
-
-          event.preventDefault();
-
-          openModal(
-            "mealModal"
-          );
-
-        }
-      );
-
-    }
-  );
-
+  $("quickAddMeal")?.addEventListener("click", openMealModal);
+  $("todayAddMeal")?.addEventListener("click", openMealModal);
+  $("mealsAddButton")?.addEventListener("click", openMealModal);
 }
 
+async function saveMealFromForm(event) {
+  event.preventDefault();
 
-/* =========================================================
-   WEIGHT BUTTON
-========================================================= */
+  const name = $("mealName")?.value.trim();
 
-function setupWeightButton() {
-
-  const button =
-    document.getElementById(
-      "addWeightButton"
-    );
-
-  if (!button) {
+  if (!name) {
+    toast("Please enter a meal name.");
     return;
   }
 
-
-  if (
-    button.dataset.calriWeightButton ===
-    "true"
-  ) {
-
-    return;
-
-  }
-
-
-  button.dataset.calriWeightButton =
-    "true";
-
-
-  button.addEventListener(
-    "click",
-    function (event) {
-
-      event.preventDefault();
-
-      openModal(
-        "weightModal"
-      );
-
-    }
-  );
-
-}
-
-
-/* =========================================================
-   CLOSE BUTTONS
-========================================================= */
-
-function setupCloseButtons() {
-
-  document
-    .querySelectorAll(
-      "[data-close-modal]"
-    )
-    .forEach(
-      function (button) {
-
-        if (
-          button.dataset.calriCloseButton ===
-          "true"
-        ) {
-
-          return;
-
-        }
-
-
-        button.dataset.calriCloseButton =
-          "true";
-
-
-        button.addEventListener(
-          "click",
-          function (event) {
-
-            event.preventDefault();
-
-            closeModal(
-              button.dataset.closeModal
-            );
-
-          }
-        );
-
-      }
-    );
-
-}
-
-
-/* =========================================================
-   BACKDROP
-========================================================= */
-
-function setupModalBackdrops() {
-
-  document
-    .querySelectorAll(
-      ".modal"
-    )
-    .forEach(
-      function (modal) {
-
-        if (
-          modal.dataset.calriBackdrop ===
-          "true"
-        ) {
-
-          return;
-
-        }
-
-
-        modal.dataset.calriBackdrop =
-          "true";
-
-
-        modal.addEventListener(
-          "click",
-          function (event) {
-
-            if (
-              event.target ===
-                modal ||
-              event.target.classList.contains(
-                "modal-backdrop"
-              )
-            ) {
-
-              closeModal(
-                modal.id
-              );
-
-            }
-
-          }
-        );
-
-      }
-    );
-
-}
-
-
-/* =========================================================
-   ESCAPE
-========================================================= */
-
-function setupEscapeKey() {
-
-  if (
-    document.body.dataset.calriEscape ===
-    "true"
-  ) {
-
-    return;
-
-  }
-
-
-  document.body.dataset.calriEscape =
-    "true";
-
-
-  document.addEventListener(
-    "keydown",
-    function (event) {
-
-      if (
-        event.key !==
-        "Escape"
-      ) {
-
-        return;
-
-      }
-
-
-      document
-        .querySelectorAll(
-          ".modal.open, .modal.active"
-        )
-        .forEach(
-          function (modal) {
-
-            closeModal(
-              modal.id
-            );
-
-          }
-        );
-
-    }
-  );
-
-}
-
-
-/* =========================================================
-   DELETE MEAL CLICK HANDLING
-========================================================= */
-
-function setupMealDeleteHandling() {
-
-  document.addEventListener(
-    "click",
-    function (event) {
-
-      const button =
-        event.target.closest(
-          "[data-delete-meal]"
-        );
-
-      if (!button) {
-        return;
-      }
-
-
-      const id =
-        button.dataset.deleteMeal;
-
-      if (!id) {
-        return;
-      }
-
-
-      deleteMeal(id);
-
-    }
-  );
-
-}
-
-
-/* =========================================================
-   DARK MODE
-========================================================= */
-
-function setupDarkMode() {
-
-  const button =
-    document.getElementById(
-      "darkModeButton"
-    );
-
-  if (!button) {
-    return;
-  }
-
-
-  button.addEventListener(
-    "click",
-    function () {
-
-      state.settings.darkMode =
-        !state.settings.darkMode;
-
-      saveState();
-
-      applyTheme();
-
-    }
-  );
-
-}
-
-
-/* =========================================================
-   THEME SELECT
-========================================================= */
-
-function setupThemeSelect() {
-
-  const select =
-    document.getElementById(
-      "theme"
-    );
-
-  if (!select) {
-    return;
-  }
-
-
-  select.addEventListener(
-    "change",
-    function () {
-
-      setTheme(
-        select.value
-      );
-
-    }
-  );
-
-}
-
-
-/* =========================================================
-   PROTEIN SELECT
-========================================================= */
-
-function setupProteinSelect() {
-
-  const select =
-    document.getElementById(
-      "proteinMethod"
-    );
-
-  const custom =
-    document.getElementById(
-      "customProtein"
-    );
-
-  if (!select) {
-    return;
-  }
-
-
-  function updateCustomState() {
-
-    if (!custom) {
-      return;
-    }
-
-    const wrapper =
-      custom.closest(
-        "label"
-      );
-
-    if (!wrapper) {
-      return;
-    }
-
-    wrapper.classList.toggle(
-      "hidden",
-      select.value !== "custom"
-    );
-
-  }
-
-
-  select.addEventListener(
-    "change",
-    updateCustomState
-  );
-
-
-  updateCustomState();
-
-}
-
-
-/* =========================================================
-   FORMS
-========================================================= */
-
-function setupForms() {
-
-  const settingsForm =
-    document.getElementById(
-      "settingsForm"
-    );
-
-  if (settingsForm) {
-
-    settingsForm.addEventListener(
-      "submit",
-      handleSettingsSave
-    );
-
-  }
-
-
-  const mealForm =
-    document.getElementById(
-      "mealForm"
-    );
-
-  if (mealForm) {
-
-    mealForm.addEventListener(
-      "submit",
-      handleMealSave
-    );
-
-  }
-
-
-  const weightForm =
-    document.getElementById(
-      "weightForm"
-    );
-
-  if (weightForm) {
-
-    weightForm.addEventListener(
-      "submit",
-      handleWeightSave
-    );
-
-  }
-
-}
-
-
-/* =========================================================
-   MEAL ORGANIZER
-========================================================= */
-
-/*
-  The organizer is intentionally created dynamically.
-
-  That means it will work whether the current HTML
-  already contains the organizer or not.
-*/
-
-
-function setupMealOrganizer() {
-
-  const modal =
-    document.getElementById(
-      "mealModal"
-    );
-
-  if (!modal) {
-    return;
-  }
-
-
-  if (
-    document.getElementById(
-      "mealPasteText"
-    )
-  ) {
-
-    return;
-
-  }
-
-
-  const form =
-    document.getElementById(
-      "mealForm"
-    );
-
-  if (!form) {
-    return;
-  }
-
-
-  const organizer =
-    document.createElement(
-      "div"
-    );
-
-  organizer.id =
-    "calriMealOrganizer";
-
-  organizer.innerHTML = `
-
-    <div class="calri-organizer">
-
-      <div class="eyebrow">
-        CHATGPT MEAL ORGANIZER
-      </div>
-
-      <h3>
-        Paste your meal breakdown
-      </h3>
-
-      <p>
-        Paste the nutrition breakdown from ChatGPT
-        and Calri will automatically organize the
-        meals and add them to your log.
-      </p>
-
-      <textarea
-        id="mealPasteText"
-        rows="8"
-        placeholder="Example:
-
-Breakfast
-100g rice — 130 kcal — 2.7g protein — 28g carbs
-2 eggs — 144 kcal — 12.6g protein — 0.7g carbs
-Breakfast Total — 274 kcal — 15.3g protein — 28.7g carbs
-
-Lunch
-150g chicken — 248 kcal — 46g protein — 0g carbs
-100g rice — 130 kcal — 2.7g protein — 28g carbs
-Lunch Total — 378 kcal — 48.7g protein — 28g carbs
-      "
-      ></textarea>
-
-      <button
-        type="button"
-        class="secondary-button"
-        id="parseMealPaste"
-      >
-        Organize & Add Meals
-      </button>
-
-      <div
-        id="mealPasteStatus"
-        class="calri-import-status"
-      ></div>
-
-    </div>
-
-  `;
-
-
-  const style =
-    document.createElement(
-      "style"
-    );
-
-  style.textContent = `
-
-    .calri-organizer {
-      margin-top: 20px;
-      padding-top: 20px;
-      border-top: 1px solid rgba(0,0,0,.08);
-    }
-
-    .calri-organizer h3 {
-      margin: 8px 0;
-    }
-
-    .calri-organizer p {
-      margin-bottom: 14px;
-      line-height: 1.5;
-    }
-
-    .calri-organizer textarea {
-      width: 100%;
-      min-height: 150px;
-      resize: vertical;
-      box-sizing: border-box;
-      margin-bottom: 12px;
-    }
-
-    .calri-import-status {
-      margin-top: 10px;
-      font-size: 14px;
-    }
-
-    .calri-import-status.error {
-      color: #b24b4b;
-    }
-
-  `;
-
-
-  document.head.appendChild(
-    style
-  );
-
-
-  /*
-    Put organizer immediately
-    before the form's action buttons.
-  */
-
-  const actions =
-    form.querySelector(
-      ".modal-actions"
-    );
-
-  if (actions) {
-
-    form.insertBefore(
-      organizer,
-      actions
-    );
-
-  } else {
-
-    form.appendChild(
-      organizer
-    );
-
-  }
-
-
-  const button =
-    document.getElementById(
-      "parseMealPaste"
-    );
-
-  if (button) {
-
-    button.addEventListener(
-      "click",
-      handleMealPasteImport
-    );
-
-  }
-
-}
-
-
-/* =========================================================
-   PARSE CHATGPT MEAL BREAKDOWN
-========================================================= */
-
-function handleMealPasteImport() {
-
-  const textarea =
-    document.getElementById(
-      "mealPasteText"
-    );
-
-  if (!textarea) {
-    return;
-  }
-
-
-  const text =
-    textarea.value.trim();
-
-
-  if (!text) {
-
-    setImportStatus(
-      "Paste your ChatGPT meal breakdown first.",
-      true
-    );
-
-    return;
-
-  }
-
-
-  const meals =
-    parseMealImport(
-      text
-    );
-
-
-  if (!meals.length) {
-
-    setImportStatus(
-      "I couldn't find any meals with calorie totals. Please include meal names and calories.",
-      true
-    );
-
-    return;
-
-  }
-
-
-  importParsedMeals(
-    meals
-  );
-
-}
-
-
-async function importParsedMeals(
-  parsedMeals
-) {
-
-  const button =
-    document.getElementById(
-      "parseMealPaste"
-    );
-
-  const textarea =
-    document.getElementById(
-      "mealPasteText"
-    );
-
-
-  if (button) {
-
-    button.disabled =
-      true;
-
-    button.textContent =
-      "Adding meals...";
-
-  }
-
+  const meal = {
+    id: $("mealId")?.value || generateId("meal"),
+    date: $("mealDate")?.value || todayString(),
+    created: new Date().toISOString(),
+    name,
+    description: $("mealDescription")?.value.trim() || "",
+    calories: number($("mealCalories")?.value),
+    protein: number($("mealProtein")?.value),
+    carbs: number($("mealCarbs")?.value)
+  };
 
   try {
-
-    const date =
-      getValue(
-        "mealDate"
-      ) ||
-      getToday();
-
-
-    for (
-      const meal
-      of parsedMeals
-    ) {
-
-      await addMeal({
-
-        date,
-
-        name:
-          meal.name,
-
-        description:
-          meal.description,
-
-        calories:
-          meal.calories,
-
-        protein:
-          meal.protein,
-
-        carbs:
-          meal.carbs
-
-      });
-
-    }
-
-
-    setImportStatus(
-      `${parsedMeals.length} meal${parsedMeals.length === 1 ? "" : "s"} added successfully.`
-    );
-
-
-    if (textarea) {
-      textarea.value =
-        "";
-    }
-
-
-    setTimeout(
-      function () {
-
-        closeModal(
-          "mealModal"
-        );
-
-      },
-      700
-    );
-
-
+    await apiRequest("saveMeal", meal);
   } catch (error) {
-
-    console.error(
-      "Calri meal import failed:",
-      error
-    );
-
-    setImportStatus(
-      "The meals could not be added. Please try again.",
-      true
-    );
-
-  } finally {
-
-    if (button) {
-
-      button.disabled =
-        false;
-
-      button.textContent =
-        "Organize & Add Meals";
-
-    }
-
+    console.error(error);
+    toast("Could not save to Google Sheets. Saving locally for now.");
   }
 
+  state.meals.push(meal);
+  saveLocalState();
+
+  closeModal("mealModal");
+
+  renderToday();
+  renderMeals();
+
+  toast("Meal saved.");
 }
 
+function setupMealForm() {
+  $("mealForm")?.addEventListener(
+    "submit",
+    saveMealFromForm
+  );
+}
 
-function setImportStatus(
-  message,
-  isError = false
-) {
+function estimateMealNutrition() {
+  const input = $("aiMealInput");
 
-  const status =
-    document.getElementById(
-      "mealPasteStatus"
-    );
-
-  if (!status) {
+  if (!input) {
+    toast("Meal estimator is not available.");
     return;
   }
 
-  status.textContent =
-    message;
-
-  status.classList.toggle(
-    "error",
-    isError
-  );
-
-}
-
-
-/* =========================================================
-   MEAL PARSER
-========================================================= */
-
-function parseMealImport(
-  text
-) {
-
-  const lines =
-    text
-      .replace(/\r/g, "")
-      .split("\n")
-      .map(
-        line =>
-          line
-            .trim()
-      )
-      .filter(Boolean);
-
-
-  const sections = [];
-
-  let current =
-    null;
-
-
-  for (
-    const rawLine
-    of lines
-  ) {
-
-    const line =
-      rawLine
-        .replace(
-          /^[-*•]+\s*/,
-          ""
-        )
-        .trim();
-
-
-    const nutrition =
-      extractNutrition(
-        line
-      );
-
-
-    const header =
-      detectMealHeader(
-        line,
-        nutrition
-      );
-
-
-    if (header) {
-
-      if (current) {
-
-        sections.push(
-          current
-        );
-
-      }
-
-
-      current = {
-
-        name:
-          header,
-
-        lines: [],
-
-        total:
-          null
-
-      };
-
-
-      if (
-        nutrition &&
-        looksLikeStandaloneNutritionLine(
-          line
-        )
-      ) {
-
-        current.total =
-          nutrition;
-
-      }
-
-
-      continue;
-
-    }
-
-
-    if (!current) {
-
-      const inline =
-        parseInlineMealLine(
-          line
-        );
-
-      if (inline) {
-
-        sections.push(
-          inline
-        );
-
-      }
-
-      continue;
-
-    }
-
-
-    if (
-      isDailyTotalLine(
-        line
-      )
-    ) {
-
-      continue;
-
-    }
-
-
-    if (
-      nutrition &&
-      looksLikeTotalLine(
-        line
-      )
-    ) {
-
-      current.total =
-        nutrition;
-
-    }
-
-
-    current.lines.push(
-      line
-    );
-
-  }
-
-
-  if (current) {
-
-    sections.push(
-      current
-    );
-
-  }
-
-
-  return sections
-    .map(
-      finalizeMealSection
-    )
-    .filter(Boolean);
-
-}
-
-
-function detectMealHeader(
-  line,
-  nutrition
-) {
-
-  let value =
-    line
-      .replace(
-        /^#+\s*/,
-        ""
-      )
-      .replace(
-        /^[*_]+|[*_]+$/g,
-        ""
-      )
-      .trim();
-
-
-  const knownMeals = [
-
-    "breakfast",
-
-    "lunch",
-
-    "dinner",
-
-    "snack",
-
-    "morning snack",
-
-    "afternoon snack",
-
-    "evening snack",
-
-    "late night snack",
-
-    "brunch",
-
-    "pre-workout",
-
-    "post-workout"
-
-  ];
-
-
-  const normalized =
-    value
-      .replace(
-        /:$/,
-        ""
-      )
-      .trim()
-      .toLowerCase();
-
-
-  if (
-    knownMeals.includes(
-      normalized
-    )
-  ) {
-
-    return value
-      .replace(
-        /:$/,
-        ""
-      )
-      .trim();
-
-  }
-
-
-  if (
-    /^meal\s*[1-9]\d*$/i.test(
-      normalized
-    )
-  ) {
-
-    return value
-      .replace(
-        /:$/,
-        ""
-      )
-      .trim();
-
-  }
-
-
-  const prefixMatch =
-    line.match(
-      /^(breakfast|lunch|dinner|snack|brunch)\s*[:\-–—]/i
-    );
-
-
-  if (prefixMatch) {
-
-    return prefixMatch[1];
-
-  }
-
-
-  /*
-    Support headings such as:
-
-    Breakfast — 450 kcal
-    Lunch: 600 kcal
-  */
-
-  if (nutrition) {
-
-    const mealPrefix =
-      line.match(
-        /^(.+?)\s*[:\-–—]\s*\d+(?:\.\d+)?\s*(?:kcal|calories|cal)\b/i
-      );
-
-    if (
-      mealPrefix &&
-      mealPrefix[1] &&
-      mealPrefix[1].length < 50
-    ) {
-
-      return mealPrefix[1].trim();
-
-    }
-
-  }
-
-
-  return null;
-
-}
-
-
-function finalizeMealSection(
-  section
-) {
-
-  if (
-    !section ||
-    !section.name
-  ) {
-
-    return null;
-
-  }
-
-
-  const itemNutrition =
-    section.lines
-      .map(
-        line => ({
-
-          line,
-
-          nutrition:
-            extractNutrition(
-              line
-            )
-
-        })
-      )
-      .filter(
-        item =>
-          item.nutrition &&
-          !looksLikeTotalLine(
-            item.line
-          )
-      );
-
-
-  let calories = 0;
-
-  let protein = 0;
-
-  let carbs = 0;
-
-
-  if (section.total) {
-
-    calories =
-      section.total.calories;
-
-    protein =
-      section.total.protein;
-
-    carbs =
-      section.total.carbs;
-
-  } else {
-
-    itemNutrition.forEach(
-      item => {
-
-        calories +=
-          item.nutrition.calories;
-
-        protein +=
-          item.nutrition.protein;
-
-        carbs +=
-          item.nutrition.carbs;
-
-      }
-    );
-
-  }
-
-
-  if (!calories) {
-
-    const combined =
-      extractNutrition(
-        section.lines.join(
-          " "
-        )
-      );
-
-
-    if (combined) {
-
-      calories =
-        combined.calories;
-
-      protein =
-        combined.protein;
-
-      carbs =
-        combined.carbs;
-
-    }
-
-  }
-
-
-  if (!calories) {
-    return null;
-  }
-
-
-  return {
-
-    name:
-      section.name,
-
-    description:
-      section.lines
-        .filter(
-          line =>
-            !looksLikeTotalLine(
-              line
-            )
-        )
-        .join("\n")
-        .trim(),
-
-    calories:
-      roundImportNumber(
-        calories
-      ),
-
-    protein:
-      roundImportNumber(
-        protein
-      ),
-
-    carbs:
-      roundImportNumber(
-        carbs
-      )
-
-  };
-
-}
-
-
-function parseInlineMealLine(
-  line
-) {
-
-  const match =
-    line.match(
-      /^(.+?)\s*(?:[:|–—-]+)\s*(\d+(?:\.\d+)?)\s*(?:kcal|calories|cal)\b/i
-    );
-
-
-  const nutrition =
-    extractNutrition(
-      line
-    );
-
-
-  if (
-    !match ||
-    !nutrition
-  ) {
-
-    return null;
-
-  }
-
-
-  return {
-
-    name:
-      match[1].trim(),
-
-    description:
-      line,
-
-    calories:
-      roundImportNumber(
-        nutrition.calories
-      ),
-
-    protein:
-      roundImportNumber(
-        nutrition.protein
-      ),
-
-    carbs:
-      roundImportNumber(
-        nutrition.carbs
-      )
-
-  };
-
-}
-
-
-function extractNutrition(
-  text
-) {
+  const text = input.value.trim();
 
   if (!text) {
-    return null;
+    toast("Please describe what you ate first.");
+    return;
   }
 
+  const result = estimateNutritionFromText(text);
 
-  const caloriesMatch =
-    text.match(
-      /(\d+(?:\.\d+)?)\s*(?:kcal|calories|cal)\b/i
+  state.estimatedMeal = result;
+
+  if ($("estimateCalories")) {
+    $("estimateCalories").textContent =
+      Math.round(result.calories);
+  }
+
+  if ($("estimateProtein")) {
+    $("estimateProtein").textContent =
+      `${round(result.protein)} g`;
+  }
+
+  if ($("estimateCarbs")) {
+    $("estimateCarbs").textContent =
+      `${round(result.carbs)} g`;
+  }
+
+  show($("aiEstimateResult"));
+}
+
+function estimateNutritionFromText(text) {
+  const lower = text.toLowerCase();
+
+  let calories = 0;
+  let protein = 0;
+  let carbs = 0;
+
+  const foods = [
+    {
+      names: ["white rice", "cooked rice", "rice"],
+      caloriesPer100: 130,
+      proteinPer100: 2.7,
+      carbsPer100: 28
+    },
+    {
+      names: ["chicken breast"],
+      caloriesPer100: 165,
+      proteinPer100: 31,
+      carbsPer100: 0
+    },
+    {
+      names: ["chicken wing", "chicken wings"],
+      caloriesPer100: 203,
+      proteinPer100: 30,
+      carbsPer100: 0
+    },
+    {
+      names: ["beef"],
+      caloriesPer100: 250,
+      proteinPer100: 26,
+      carbsPer100: 0
+    },
+    {
+      names: ["broccoli"],
+      caloriesPer100: 35,
+      proteinPer100: 2.4,
+      carbsPer100: 7
+    },
+    {
+      names: ["egg", "eggs"],
+      caloriesPer100: 143,
+      proteinPer100: 12.6,
+      carbsPer100: 1.1
+    },
+    {
+      names: ["banana"],
+      caloriesPer100: 89,
+      proteinPer100: 1.1,
+      carbsPer100: 23
+    },
+    {
+      names: ["apple"],
+      caloriesPer100: 52,
+      proteinPer100: 0.3,
+      carbsPer100: 14
+    },
+    {
+      names: ["potato", "potatoes"],
+      caloriesPer100: 87,
+      proteinPer100: 1.9,
+      carbsPer100: 20
+    }
+  ];
+
+  foods.forEach(food => {
+    const matchedName = food.names.find(name =>
+      lower.includes(name)
     );
 
+    if (!matchedName) return;
 
-  const proteinMatch =
-    text.match(
-      /(\d+(?:\.\d+)?)\s*g\s*(?:protein|prot)\b/i
+    const escaped = matchedName.replace(
+      /[.*+?^${}()|[\]\\]/g,
+      "\\$&"
     );
 
-
-  const carbsMatch =
-    text.match(
-      /(\d+(?:\.\d+)?)\s*g\s*(?:carbs?|carbohydrates?)\b/i
+    const quantityMatch = text.match(
+      new RegExp(
+        `(\\d+(?:\\.\\d+)?)\\s*g\\s*(?:of\\s*)?${escaped}`,
+        "i"
+      )
     );
 
+    let grams = 100;
+
+    if (quantityMatch) {
+      grams = number(quantityMatch[1], 100);
+    } else if (matchedName.includes("egg")) {
+      grams = 50;
+    } else if (matchedName.includes("banana")) {
+      grams = 118;
+    } else if (matchedName.includes("apple")) {
+      grams = 182;
+    } else if (matchedName.includes("chicken wing")) {
+      grams = 50;
+    }
+
+    const factor = grams / 100;
+
+    calories += food.caloriesPer100 * factor;
+    protein += food.proteinPer100 * factor;
+    carbs += food.carbsPer100 * factor;
+  });
 
   if (
-    !caloriesMatch &&
-    !proteinMatch &&
-    !carbsMatch
+    lower.includes("fried chicken") &&
+    !lower.includes("chicken wing")
   ) {
-
-    return null;
-
+    calories += 250;
+    protein += 20;
   }
 
+  if (
+    lower.includes("beef broccoli") &&
+    !lower.includes("beef")
+  ) {
+    calories += 250;
+    protein += 20;
+    carbs += 10;
+  }
+
+  if (calories === 0 && protein === 0 && carbs === 0) {
+    calories = 400;
+    protein = 25;
+    carbs = 40;
+  }
 
   return {
+    calories: Math.round(calories),
+    protein: round(protein),
+    carbs: round(carbs)
+  };
+}
 
-    calories:
-      caloriesMatch
-        ? Number(
-            caloriesMatch[1]
-          )
-        : 0,
+function useEstimatedMeal() {
+  const result = state.estimatedMeal;
 
-    protein:
-      proteinMatch
-        ? Number(
-            proteinMatch[1]
-          )
-        : 0,
+  if (!result) {
+    toast("Estimate a meal first.");
+    return;
+  }
 
-    carbs:
-      carbsMatch
-        ? Number(
-            carbsMatch[1]
-          )
-        : 0
+  const description =
+    $("aiMealInput")?.value.trim() || "";
 
+  const meal = {
+    id: generateId("meal"),
+    date: todayString(),
+    created: new Date().toISOString(),
+    name: "Estimated meal",
+    description,
+    calories: Math.round(result.calories),
+    protein: round(result.protein),
+    carbs: round(result.carbs)
   };
 
-}
+  state.meals.push(meal);
+  saveLocalState();
 
+  apiRequest("saveMeal", meal)
+    .then(() => {
+      toast("Meal added.");
+    })
+    .catch(error => {
+      console.error(error);
+      toast("Meal added locally.");
+    });
 
-function looksLikeStandaloneNutritionLine(
-  line
-) {
+  renderToday();
+  renderMeals();
 
-  const cleaned =
-    line
-      .replace(
-        /^#+\s*/,
-        ""
-      )
-      .replace(
-        /[|,:;–—-]/g,
-        " "
-      )
-      .replace(
-        /\d+(?:\.\d+)?\s*(?:kcal|calories|cal|g|grams?)\b/ig,
-        ""
-      )
-      .replace(
-        /\b(?:protein|prot|carbs?|carbohydrates?)\b/ig,
-        ""
-      )
-      .trim();
+  state.estimatedMeal = null;
 
+  hide($("aiEstimateResult"));
 
-  return !cleaned;
-
-}
-
-
-function looksLikeTotalLine(
-  line
-) {
-
-  return /\b(total|meal total|subtotal)\b/i.test(
-    line
-  );
-
-}
-
-
-function isDailyTotalLine(
-  line
-) {
-
-  return /\b(daily total|day total|grand total|total for the day)\b/i.test(
-    line
-  );
-
-}
-
-
-function roundImportNumber(
-  value
-) {
-
-  return Math.round(
-    (
-      Number(value) ||
-      0
-    ) * 10
-  ) / 10;
-
-}
-
-
-/* =========================================================
-   CLOUD MERGE
-========================================================= */
-
-function mergeMeals(
-  cloudMeals
-) {
-
-  if (
-    !Array.isArray(
-      cloudMeals
-    )
-  ) {
-
-    return;
-
+  if ($("aiMealInput")) {
+    $("aiMealInput").value = "";
   }
-
-
-  const map =
-    new Map();
-
-
-  state.meals.forEach(
-    meal =>
-      map.set(
-        String(meal.id),
-        meal
-      )
-  );
-
-
-  cloudMeals.forEach(
-    meal => {
-
-      if (!meal) {
-        return;
-      }
-
-
-      const id =
-        String(
-          meal.id ||
-          `${meal.date}-${meal.name}-${meal.created}`
-        );
-
-
-      map.set(
-        id,
-        {
-          ...meal,
-          id
-        }
-      );
-
-    }
-  );
-
-
-  state.meals =
-    Array.from(
-      map.values()
-    );
-
 }
 
-
-function mergeWeights(
-  cloudWeights
-) {
-
-  if (
-    !Array.isArray(
-      cloudWeights
-    )
-  ) {
-
-    return;
-
-  }
-
-
-  const map =
-    new Map();
-
-
-  state.weights.forEach(
-    entry =>
-      map.set(
-        String(entry.date),
-        entry
-      )
-  );
-
-
-  cloudWeights.forEach(
-    entry => {
-
-      if (!entry) {
-        return;
-      }
-
-
-      map.set(
-        String(entry.date),
-        entry
-      );
-
-    }
-  );
-
-
-  state.weights =
-    Array.from(
-      map.values()
-    ).sort(
-      (a, b) =>
-        String(a.date)
-          .localeCompare(
-            String(b.date)
-          )
-    );
-
-}
-
-
-/* =========================================================
-   CLOUD SYNC
-========================================================= */
-
-async function syncFromCloud() {
-
-  const data =
-    await getCloudData();
-
-  if (!data) {
-    return;
-  }
-
-
-  if (
-    data.profile
-  ) {
-
-    state.profile = {
-
-      ...state.profile,
-
-      ...data.profile
-
-    };
-
-  }
-
-
-  if (
-    Array.isArray(
-      data.meals
-    )
-  ) {
-
-    mergeMeals(
-      data.meals
-    );
-
-  }
-
-
-  if (
-    Array.isArray(
-      data.weights
-    )
-  ) {
-
-    mergeWeights(
-      data.weights
-    );
-
-  }
-
-
-  saveState();
-
-  loadProfileIntoForm();
-
-  renderAll();
-
-}
-
-
-/* =========================================================
-   SYNC BUTTON
-========================================================= */
-
-function setupSyncButton() {
-
-  const button =
-    document.getElementById(
-      "syncButton"
-    );
-
-  if (!button) {
-    return;
-  }
-
-
-  button.addEventListener(
+function setupMealEstimator() {
+  $("estimateMealButton")?.addEventListener(
     "click",
-    async function () {
+    estimateMealNutrition
+  );
 
-      button.disabled =
-        true;
+  $("useEstimateButton")?.addEventListener(
+    "click",
+    useEstimatedMeal
+  );
+}
 
-      const original =
-        button.textContent;
+function latestWeight() {
+  if (!state.weights.length) {
+    return number(getProfile().weight);
+  }
 
-      button.textContent =
-        "Syncing...";
+  const sorted = state.weights
+    .slice()
+    .sort((a, b) =>
+      String(b.date || "").localeCompare(
+        String(a.date || "")
+      )
+    );
 
+  return number(sorted[0].weight);
+}
 
-      try {
+function renderProgress() {
+  const profile = getProfile();
+  const current = latestWeight();
+  const goal = number(profile.goalWeight);
 
-        await syncFromCloud();
+  const starting = state.weights.length
+    ? number(
+        state.weights
+          .slice()
+          .sort((a, b) =>
+            String(a.date || "").localeCompare(
+              String(b.date || "")
+            )
+          )[0].weight
+      )
+    : number(profile.weight);
 
-        showToast(
-          "Synced with Google Sheets."
-        );
+  const lost =
+    starting > 0 && current > 0
+      ? Math.max(0, starting - current)
+      : 0;
 
-      } catch (error) {
+  const totalToLose =
+    starting > 0 &&
+    goal > 0 &&
+    starting > goal
+      ? starting - goal
+      : 0;
 
-        console.error(
-          error
-        );
+  const remaining =
+    goal > 0 && current > 0
+      ? Math.max(0, current - goal)
+      : 0;
 
-        showToast(
-          "Sync failed."
-        );
+  let percent = 0;
 
-      } finally {
+  if (totalToLose > 0 && starting >= current) {
+    percent = Math.min(
+      100,
+      Math.max(
+        0,
+        (lost / totalToLose) * 100
+      )
+    );
+  }
 
-        button.disabled =
-          false;
+  if ($("currentWeight")) {
+    $("currentWeight").textContent =
+      current ? round(current) : "—";
+  }
 
-        button.textContent =
-          original;
+  if ($("goalWeightDisplay")) {
+    $("goalWeightDisplay").textContent =
+      goal ? round(goal) : "—";
+  }
 
-      }
+  if ($("weightLost")) {
+    $("weightLost").textContent = round(lost);
+  }
 
+  if ($("weightRemaining")) {
+    $("weightRemaining").textContent =
+      round(remaining);
+  }
+
+  if ($("weightProgressPercent")) {
+    $("weightProgressPercent").textContent =
+      `${Math.round(percent)}%`;
+  }
+
+  if ($("weightProgress")) {
+    $("weightProgress").style.width =
+      `${percent}%`;
+  }
+
+  renderWeightHistory();
+}
+
+function renderWeightHistory() {
+  const container = $("weightHistory");
+
+  if (!container) return;
+
+  const weights = state.weights
+    .slice()
+    .sort((a, b) =>
+      String(b.date || "").localeCompare(
+        String(a.date || "")
+      )
+    );
+
+  if (!weights.length) {
+    container.innerHTML = `
+      <div class="empty-state">
+        No weight entries yet.
+      </div>
+    `;
+
+    return;
+  }
+
+  container.innerHTML = weights
+    .map(
+      entry => `
+        <div class="weight-row">
+          <span class="weight-row-date">
+            ${escapeHtml(
+              formatDate(
+                String(entry.date || "").slice(0, 10)
+              )
+            )}
+          </span>
+
+          <strong class="weight-row-value">
+            ${round(entry.weight)} kg
+          </strong>
+        </div>
+      `
+    )
+    .join("");
+}
+
+function openWeightModal() {
+  $("weightForm")?.reset();
+
+  if ($("weightDate")) {
+    $("weightDate").value = todayString();
+  }
+
+  const current = latestWeight();
+
+  if (current && $("weightInput")) {
+    $("weightInput").value = current;
+  }
+
+  openModal("weightModal");
+}
+
+async function saveWeightFromForm(event) {
+  event.preventDefault();
+
+  const date =
+    $("weightDate")?.value || todayString();
+
+  const weight =
+    number($("weightInput")?.value);
+
+  if (!weight) {
+    toast("Please enter your weight.");
+    return;
+  }
+
+  const entry = {
+    date,
+    weight,
+    created: new Date().toISOString()
+  };
+
+  try {
+    await apiRequest("saveWeight", entry);
+  } catch (error) {
+    console.error(error);
+    toast(
+      "Could not save to Google Sheets. Saving locally for now."
+    );
+  }
+
+  state.weights.push(entry);
+
+  state.profile = {
+    ...getProfile(),
+    weight
+  };
+
+  saveLocalState();
+
+  closeModal("weightModal");
+
+  renderProgress();
+  renderToday();
+
+  toast("Weight saved.");
+}
+
+function setupWeight() {
+  $("addWeightButton")?.addEventListener(
+    "click",
+    openWeightModal
+  );
+
+  $("weightForm")?.addEventListener(
+    "submit",
+    saveWeightFromForm
+  );
+}
+
+function renderSettings() {
+  const profile = getProfile();
+
+  if ($("name")) $("name").value = profile.name || "";
+  if ($("age")) $("age").value = profile.age || "";
+  if ($("sex")) $("sex").value = profile.sex || "";
+  if ($("height")) $("height").value = profile.height || "";
+  if ($("weight")) $("weight").value = profile.weight || "";
+  if ($("goalWeight")) $("goalWeight").value = profile.goalWeight || "";
+
+  if ($("activity")) {
+    $("activity").value =
+      profile.activity || "sedentary";
+  }
+
+  if ($("deficit")) {
+    $("deficit").value =
+      profile.deficit ?? 500;
+  }
+
+  if ($("proteinMethod")) {
+    $("proteinMethod").value =
+      profile.proteinMethod || "current";
+  }
+
+  if ($("customProtein")) {
+    $("customProtein").value =
+      profile.customProtein || "";
+  }
+
+  updateCustomProteinVisibility();
+
+  const bmr = calculateBMR(profile);
+  const tdee = calculateTDEE(profile);
+  const calorieTarget = calculateCalorieTarget(profile);
+  const proteinTarget = calculateProteinTarget(profile);
+
+  if ($("bmrValue")) {
+    $("bmrValue").textContent =
+      bmr ? `${bmr} kcal` : "—";
+  }
+
+  if ($("tdeeValue")) {
+    $("tdeeValue").textContent =
+      tdee ? `${tdee} kcal` : "—";
+  }
+
+  if ($("calorieTargetValue")) {
+    $("calorieTargetValue").textContent =
+      calorieTarget
+        ? `${calorieTarget} kcal`
+        : "—";
+  }
+
+  if ($("proteinTargetValue")) {
+    $("proteinTargetValue").textContent =
+      proteinTarget
+        ? `${proteinTarget} g`
+        : "—";
+  }
+
+  const theme = state.settings.theme || "default";
+
+  if ($("theme")) {
+    $("theme").value = theme;
+  }
+}
+
+function updateCustomProteinVisibility() {
+  const method = $("proteinMethod")?.value;
+  const wrapper = $("customProteinWrapper");
+
+  if (!wrapper) return;
+
+  if (method === "custom") {
+    show(wrapper);
+  } else {
+    hide(wrapper);
+  }
+}
+
+function readProfileForm() {
+  return {
+    id: getProfile().id || "default",
+    name: $("name")?.value.trim() || "",
+    age: number($("age")?.value),
+    sex: $("sex")?.value || "",
+    height: number($("height")?.value),
+    weight: number($("weight")?.value),
+    goalWeight: number($("goalWeight")?.value),
+    activity: $("activity")?.value || "sedentary",
+    deficit: number($("deficit")?.value, 500),
+    proteinMethod: $("proteinMethod")?.value || "current",
+    customProtein: number($("customProtein")?.value),
+    updatedAt: new Date().toISOString()
+  };
+}
+
+async function saveProfile(event) {
+  event.preventDefault();
+
+  const profile = readProfileForm();
+
+  if (!profile.name) {
+    toast("Please enter your name.");
+    return;
+  }
+
+  if (
+    !profile.age ||
+    !profile.height ||
+    !profile.weight ||
+    !profile.goalWeight
+  ) {
+    toast("Please complete your profile.");
+    return;
+  }
+
+  state.profile = profile;
+  saveLocalState();
+
+  try {
+    await apiRequest("saveProfile", profile);
+  } catch (error) {
+    console.error(error);
+
+    toast(
+      "Profile saved locally, but Google Sheets could not be updated."
+    );
+
+    renderToday();
+    renderSettings();
+
+    return;
+  }
+
+  renderToday();
+  renderSettings();
+
+  toast(`Profile saved. Good to see you, ${profile.name}.`);
+}
+
+function updateLiveTargets() {
+  const profile = readProfileForm();
+
+  const bmr = calculateBMR(profile);
+  const tdee = calculateTDEE(profile);
+  const calories = calculateCalorieTarget(profile);
+  const protein = calculateProteinTarget(profile);
+
+  if ($("bmrValue")) {
+    $("bmrValue").textContent =
+      bmr ? `${bmr} kcal` : "—";
+  }
+
+  if ($("tdeeValue")) {
+    $("tdeeValue").textContent =
+      tdee ? `${tdee} kcal` : "—";
+  }
+
+  if ($("calorieTargetValue")) {
+    $("calorieTargetValue").textContent =
+      calories ? `${calories} kcal` : "—";
+  }
+
+  if ($("proteinTargetValue")) {
+    $("proteinTargetValue").textContent =
+      protein ? `${protein} g` : "—";
+  }
+
+  updateCustomProteinVisibility();
+}
+
+function applyTheme(theme) {
+  document.body.classList.remove(
+    "theme-blue",
+    "theme-purple",
+    "theme-rose",
+    "theme-orange"
+  );
+
+  if (theme && theme !== "default") {
+    document.body.classList.add(`theme-${theme}`);
+  }
+}
+
+function toggleDarkMode() {
+  document.body.classList.toggle("dark");
+
+  const dark =
+    document.body.classList.contains("dark");
+
+  state.settings.darkMode = dark;
+
+  saveLocalState();
+}
+
+async function syncFromGoogleSheets() {
+  toast("Syncing with Google Sheets...");
+
+  try {
+    const result = await apiRequest("getAll");
+
+    if (result && result.profile) {
+      state.profile = normalizeProfile(result.profile);
+    }
+
+    if (result && Array.isArray(result.meals)) {
+      state.meals = result.meals;
+    }
+
+    if (result && Array.isArray(result.weights)) {
+      state.weights = result.weights;
+    }
+
+    if (result && result.settings) {
+      state.settings = result.settings;
+    }
+
+    saveLocalState();
+
+    applyTheme(
+      state.settings.theme || "default"
+    );
+
+    document.body.classList.toggle(
+      "dark",
+      Boolean(state.settings.darkMode)
+    );
+
+    renderToday();
+    renderMeals();
+    renderProgress();
+    renderSettings();
+
+    toast("Synced successfully.");
+  } catch (error) {
+    console.error("Sync error:", error);
+    toast("Could not connect to Google Sheets.");
+  }
+}
+
+function normalizeProfile(profile) {
+  return {
+    id: profile.id || "default",
+    name: profile.name || "",
+    age: profile.age || "",
+    sex: profile.sex || "",
+    height: profile.height || "",
+    weight: profile.weight || "",
+    goalWeight: profile.goalWeight || "",
+    activity: profile.activity || "sedentary",
+    deficit: profile.deficit ?? 500,
+    proteinMethod: profile.proteinMethod || "current",
+    customProtein: profile.customProtein || "",
+    updatedAt: profile.updatedAt || ""
+  };
+}
+
+function setupSettings() {
+  $("settingsForm")?.addEventListener(
+    "submit",
+    saveProfile
+  );
+
+  $("proteinMethod")?.addEventListener(
+    "change",
+    updateCustomProteinVisibility
+  );
+
+  [
+    "age",
+    "height",
+    "weight",
+    "goalWeight",
+    "activity",
+    "deficit",
+    "proteinMethod",
+    "customProtein"
+  ].forEach(id => {
+    $(id)?.addEventListener(
+      "input",
+      updateLiveTargets
+    );
+
+    $(id)?.addEventListener(
+      "change",
+      updateLiveTargets
+    );
+  });
+
+  $("theme")?.addEventListener(
+    "change",
+    event => {
+      applyTheme(event.target.value);
+
+      state.settings.theme =
+        event.target.value;
+
+      saveLocalState();
     }
   );
 
+  $("darkModeButton")?.addEventListener(
+    "click",
+    toggleDarkMode
+  );
+
+  $("syncButton")?.addEventListener(
+    "click",
+    syncFromGoogleSheets
+  );
 }
 
-
-/* =========================================================
-   RENDER EVERYTHING
-========================================================= */
-
-function renderAll() {
-
-  updateGreeting();
-
-  updateDashboard();
-
-  updateWeightDisplay();
-
-  updateSettingsDisplay();
-
-  renderAllMeals();
-
-  applyTheme();
-
-}
-
-
-/* =========================================================
-   INITIALIZATION
-========================================================= */
-
-function setupEventListeners() {
+function setupApp() {
+  loadLocalState();
 
   setupNavigation();
-
+  setupModals();
   setupMealButtons();
+  setupMealForm();
+  setupMealEstimator();
+  setupWeight();
+  setupSettings();
 
-  setupWeightButton();
-
-  setupCloseButtons();
-
-  setupModalBackdrops();
-
-  setupEscapeKey();
-
-  setupMealDeleteHandling();
-
-  setupDarkMode();
-
-  setupThemeSelect();
-
-  setupProteinSelect();
-
-  setupForms();
-
-  setupSyncButton();
-
-  setupMealOrganizer();
-
-}
-
-
-async function initializeCalri() {
-
-  /*
-    Everything is initialized locally first.
-    Google Sheets never blocks the interface.
-  */
-
-  setupEventListeners();
-
-  loadProfileIntoForm();
-
-  renderAll();
-
-
-  /*
-    Cloud sync happens after the app is already usable.
-  */
-
-  await syncFromCloud();
-
-}
-
-
-/* =========================================================
-   START
-========================================================= */
-
-if (
-  document.readyState ===
-  "loading"
-) {
-
-  document.addEventListener(
-    "DOMContentLoaded",
-    initializeCalri
+  applyTheme(
+    state.settings.theme || "default"
   );
 
+  document.body.classList.toggle(
+    "dark",
+    Boolean(state.settings.darkMode)
+  );
+
+  renderToday();
+  renderMeals();
+  renderProgress();
+  renderSettings();
+
+  syncFromGoogleSheets();
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener(
+    "DOMContentLoaded",
+    setupApp
+  );
 } else {
-
-  initializeCalri();
-
+  setupApp();
 }
