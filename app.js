@@ -2448,6 +2448,8 @@ function setupApp() {
 
   setupMealForm();
 
+  setupChatGPTMealOrganizer();
+
   setupWeight();
 
   setupSettings();
@@ -2489,7 +2491,267 @@ function setupApp() {
 
 }
 
+/* =========================================================
+   CHATGPT MEAL ORGANIZER
+========================================================= */
 
+function organizeChatGPTMeals() {
+
+  const input = $("chatGPTMealText");
+
+  if (!input) {
+    toast("Meal organizer is not available.");
+    return;
+  }
+
+  const text = input.value.trim();
+
+  if (!text) {
+    toast("Please paste your ChatGPT meal breakdown first.");
+    return;
+  }
+
+  const date =
+    $("mealDate")?.value ||
+    todayString();
+
+  const lines =
+    text
+      .split(/\r?\n/)
+      .map(line => line.trim())
+      .filter(Boolean);
+
+  const meals = [];
+
+  let currentMeal = null;
+
+  lines.forEach(line => {
+
+    /*
+     * Ignore total/summary lines.
+     */
+    if (/^total\b/i.test(line)) {
+      return;
+    }
+
+    /*
+     * Look for a nutrition line containing calories.
+     */
+    const nutritionMatch =
+      line.match(
+        /(.+?)\s*[—–-]\s*([\d.]+)\s*kcal\s*[—–-]\s*([\d.]+)\s*g\s*protein(?:\s*[—–-]\s*([\d.]+)\s*g\s*carbs?)?/i
+      );
+
+    if (nutritionMatch && currentMeal) {
+
+      const description =
+        nutritionMatch[1].trim();
+
+      currentMeal.description =
+        currentMeal.description
+          ? `${currentMeal.description}\n${description}`
+          : description;
+
+      currentMeal.calories +=
+        number(nutritionMatch[2]);
+
+      currentMeal.protein +=
+        number(nutritionMatch[3]);
+
+      currentMeal.carbs +=
+        number(nutritionMatch[4]);
+
+      return;
+    }
+
+    /*
+     * If the line contains kcal but uses a slightly
+     * different format, try a more flexible parser.
+     */
+    const flexibleMatch =
+      line.match(
+        /(.+?)\s*[—–-]\s*([\d.]+)\s*kcal/i
+      );
+
+    if (flexibleMatch && currentMeal) {
+
+      const description =
+        flexibleMatch[1].trim();
+
+      currentMeal.description =
+        currentMeal.description
+          ? `${currentMeal.description}\n${description}`
+          : description;
+
+      currentMeal.calories +=
+        number(flexibleMatch[2]);
+
+      const proteinMatch =
+        line.match(
+          /([\d.]+)\s*g\s*protein/i
+        );
+
+      const carbsMatch =
+        line.match(
+          /([\d.]+)\s*g\s*carbs?/i
+        );
+
+      if (proteinMatch) {
+        currentMeal.protein +=
+          number(proteinMatch[1]);
+      }
+
+      if (carbsMatch) {
+        currentMeal.carbs +=
+          number(carbsMatch[1]);
+      }
+
+      return;
+    }
+
+    /*
+     * A line without nutrition information is treated
+     * as a meal heading.
+     */
+    if (
+      !/^\d/.test(line) &&
+      !/kcal/i.test(line) &&
+      !/protein/i.test(line) &&
+      !/carbs?/i.test(line)
+    ) {
+
+      currentMeal = {
+        id:
+          generateId("meal"),
+
+        date,
+
+        created:
+          new Date().toISOString(),
+
+        name:
+          line,
+
+        description:
+          "",
+
+        calories:
+          0,
+
+        protein:
+          0,
+
+        carbs:
+          0
+      };
+
+      meals.push(currentMeal);
+    }
+
+  });
+
+  /*
+   * Remove empty meal headings.
+   */
+  const validMeals =
+    meals.filter(
+      meal => meal.calories > 0
+    );
+
+  if (!validMeals.length) {
+
+    toast(
+      "I couldn't find any meals. Check the format and try again."
+    );
+
+    return;
+  }
+
+  /*
+   * Save every detected meal.
+   */
+  validMeals.forEach(
+    meal => {
+
+      meal.calories =
+        Math.round(meal.calories);
+
+      meal.protein =
+        round(meal.protein);
+
+      meal.carbs =
+        round(meal.carbs);
+
+      state.meals.push(meal);
+
+    }
+  );
+
+  saveLocalState();
+
+  /*
+   * Save to Google Sheets.
+   */
+  Promise.all(
+    validMeals.map(
+      meal =>
+        apiRequest(
+          "saveMeal",
+          meal
+        )
+    )
+  )
+    .then(() => {
+
+      renderToday();
+      renderMeals();
+
+      input.value = "";
+
+      closeModal("mealModal");
+
+      toast(
+        `${validMeals.length} meal${validMeals.length === 1 ? "" : "s"} added.`
+      );
+
+    })
+    .catch(error => {
+
+      console.error(
+        "Could not save organized meals:",
+        error
+      );
+
+      renderToday();
+      renderMeals();
+
+      input.value = "";
+
+      closeModal("mealModal");
+
+      toast(
+        `${validMeals.length} meal${validMeals.length === 1 ? "" : "s"} added locally.`
+      );
+
+    });
+
+}
+
+
+
+/* =========================================================
+   CHATGPT MEAL ORGANIZER BUTTON
+========================================================= */
+
+function setupChatGPTMealOrganizer() {
+
+  $("organizeChatGPTMeals")
+    ?.addEventListener(
+      "click",
+      organizeChatGPTMeals
+    );
+
+}
 /* =========================================================
    START
 ========================================================= */
