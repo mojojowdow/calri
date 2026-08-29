@@ -1,0 +1,1430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0"
+  >
+
+  <title>Calri</title>
+
+  <meta
+    name="description"
+    content="Calri — your simple calorie, nutrition and weight tracker."
+  >
+
+  <link
+    rel="stylesheet"
+    href="style.css"
+  >
+</head>
+
+<body>
+
+  <div class="app-shell">
+
+    <!-- =====================================================
+         SIDEBAR
+    ====================================================== -->
+
+    <aside class="sidebar">
+
+      <div class="brand">
+
+        <div class="brand-mark">
+          C
+        </div>
+
+        <div>
+
+          <div class="brand-name">
+            Calri
+          </div>
+
+          <div class="brand-subtitle">
+            Your daily nutrition tracker
+          </div>
+
+        </div>
+
+      </div>
+
+
+      <nav class="main-nav">
+
+        <button
+          type="button"
+          class="nav-item active"
+          data-page="todayPage"
+        >
+          <span class="nav-icon">⌂</span>
+          <span>Today</span>
+        </button>
+
+
+        <button
+          type="button"
+          class="nav-item"
+          data-page="mealsPage"
+        >
+          <span class="nav-icon">🍽</span>
+          <span>Meals</span>
+        </button>
+
+
+        <button
+          type="button"
+          class="nav-item"
+          data-page="progressPage"
+        >
+          <span class="nav-icon">↗</span>
+          <span>Progress</span>
+        </button>
+
+
+        <button
+          type="button"
+          class="nav-item"
+          data-page="settingsPage"
+        >
+          <span class="nav-icon">⚙</span>
+          <span>Settings</span>
+        </button>
+
+      </nav>
+
+
+      <div class="sidebar-footer">
+
+        <div class="sidebar-tip">
+
+          <strong>
+            Small steps.
+          </strong>
+
+          <span>
+            Consistency matters more than perfection.
+          </span>
+
+        </div>
+
+      </div>
+
+    </aside>
+
+
+    <!-- =====================================================
+         MAIN CONTENT
+    ====================================================== -->
+
+    <main class="main-content">
+
+
+      <!-- ===================================================
+           TODAY
+      ==================================================== -->
+
+      <section
+        id="todayPage"
+        class="page active"
+      >
+
+        <div class="page-header">
+
+          <div>
+
+            <div
+              id="greeting"
+              class="greeting"
+            >
+              Good morning
+            </div>
+
+            <h1>
+              Let's see how you're doing today.
+            </h1>
+
+            <div
+              id="todayDate"
+              class="page-date"
+            ></div>
+
+          </div>
+
+
+          <button
+            type="button"
+            class="primary-button"
+            id="quickAddMeal"
+          >
+            + Add Meal
+          </button>
+
+        </div>
+
+
+        <!-- CALORIE SUMMARY -->
+
+        <div class="hero-card">
+
+          <div class="hero-card-content">
+
+            <div>
+
+              <div class="eyebrow">
+                TODAY'S CALORIES
+              </div>
+
+              <div class="big-number">
+
+                <span id="caloriesConsumed">
+                  0
+                </span>
+
+                <span class="unit">
+                  kcal
+                </span>
+
+              </div>
+
+              <div class="muted">
+
+                of
+
+                <strong id="calorieTarget">
+                  0
+                </strong>
+
+                kcal target
+
+              </div>
+
+            </div>
+
+
+            <div class="calorie-circle">
+
+              <div class="circle-number">
+
+                <span id="caloriesRemaining">
+                  0
+                </span>
+
+              </div>
+
+              <div class="circle-label">
+                remaining
+              </div>
+
+            </div>
+
+          </div>
+
+
+          <div class="progress-track large">
+
+            <div
+              id="calorieProgress"
+              class="progress-fill"
+              style="width: 0%"
+            ></div>
+
+          </div>
+
+        </div>
+
+
+        <!-- MACROS -->
+
+        <div class="stats-grid">
+
+
+          <div class="stat-card">
+
+            <div class="stat-header">
+
+              <span class="stat-icon">
+                P
+              </span>
+
+              <span>
+                Protein
+              </span>
+
+            </div>
+
+
+            <div class="stat-value">
+
+              <span id="proteinConsumed">
+                0 g
+              </span>
+
+            </div>
+
+
+            <div class="stat-subtext">
+
+              <span id="proteinRemaining">
+                0 g
+              </span>
+
+              remaining of
+
+              <span id="proteinTarget">
+                0 g
+              </span>
+
+            </div>
+
+
+            <div class="progress-track">
+
+              <div
+                id="proteinProgress"
+                class="progress-fill"
+                style="width: 0%"
+              ></div>
+
+            </div>
+
+          </div>
+
+
+          <div class="stat-card">
+
+            <div class="stat-header">
+
+              <span class="stat-icon">
+                C
+              </span>
+
+              <span>
+                Carbs
+              </span>
+
+            </div>
+
+
+            <div class="stat-value">
+
+              <span id="carbsConsumed">
+                0 g
+              </span>
+
+            </div>
+
+
+            <div class="stat-subtext">
+              Today's total
+            </div>
+
+          </div>
+
+
+        </div>
+
+
+        <!-- TODAY'S MEALS -->
+
+        <div class="section-header">
+
+          <h2>
+            Today's meals
+          </h2>
+
+          <button
+            type="button"
+            class="text-button"
+            id="viewAllMeals"
+          >
+            View all
+          </button>
+
+        </div>
+
+
+        <div
+          id="todaysMeals"
+          class="meal-list"
+        >
+
+          <div class="empty-state">
+            No meals logged today yet.
+          </div>
+
+        </div>
+
+
+        <!-- QUICK ADD -->
+
+        <button
+          type="button"
+          class="secondary-button"
+          id="todayAddMeal"
+        >
+          + Add a meal
+        </button>
+
+      </section>
+
+
+
+      <!-- ===================================================
+           MEALS
+      ==================================================== -->
+
+      <section
+        id="mealsPage"
+        class="page"
+      >
+
+        <div class="page-header">
+
+          <div>
+
+            <div class="eyebrow">
+              NUTRITION
+            </div>
+
+            <h1>
+              Meals
+            </h1>
+
+            <p class="muted">
+              Keep track of everything you eat.
+            </p>
+
+          </div>
+
+
+          <button
+            type="button"
+            class="primary-button"
+            id="mealsAddButton"
+          >
+            + Add Meal
+          </button>
+
+        </div>
+
+
+        <div class="card ai-card">
+
+          <div class="eyebrow">
+            MEAL ESTIMATOR
+          </div>
+
+          <h2>
+            What did you eat?
+          </h2>
+
+          <p class="muted">
+            Describe your meal and Calri can estimate
+            the calories, protein and carbs.
+          </p>
+
+
+          <textarea
+            id="aiMealInput"
+            placeholder="Example: 100g white rice, beef broccoli with about 100g beef, and one fried chicken wing"
+          ></textarea>
+
+
+          <button
+            type="button"
+            class="primary-button"
+            id="estimateMealButton"
+          >
+            Estimate nutrition
+          </button>
+
+
+          <div
+            id="aiEstimateResult"
+            class="ai-result hidden"
+          >
+
+            <div class="ai-result-header">
+
+              <strong>
+                Estimated nutrition
+              </strong>
+
+            </div>
+
+
+            <div class="ai-result-grid">
+
+              <div>
+                <span>Calories</span>
+                <strong id="estimateCalories">0</strong>
+              </div>
+
+              <div>
+                <span>Protein</span>
+                <strong id="estimateProtein">0 g</strong>
+              </div>
+
+              <div>
+                <span>Carbs</span>
+                <strong id="estimateCarbs">0 g</strong>
+              </div>
+
+            </div>
+
+
+            <button
+              type="button"
+              class="secondary-button"
+              id="useEstimateButton"
+            >
+              Add this meal
+            </button>
+
+          </div>
+
+
+          <div class="small-note">
+            Estimates are approximate. Actual nutrition
+            can vary depending on ingredients, portions
+            and preparation.
+          </div>
+
+        </div>
+
+
+        <div class="section-header">
+
+          <h2>
+            Meal history
+          </h2>
+
+        </div>
+
+
+        <div
+          id="allMeals"
+          class="meal-list"
+        >
+
+          <div class="empty-state">
+            No meals logged yet.
+          </div>
+
+        </div>
+
+      </section>
+
+
+
+      <!-- ===================================================
+           PROGRESS
+      ==================================================== -->
+
+      <section
+        id="progressPage"
+        class="page"
+      >
+
+        <div class="page-header">
+
+          <div>
+
+            <div class="eyebrow">
+              YOUR JOURNEY
+            </div>
+
+            <h1>
+              Progress
+            </h1>
+
+            <p class="muted">
+              See how your weight is changing over time.
+            </p>
+
+          </div>
+
+
+          <button
+            type="button"
+            class="primary-button"
+            id="addWeightButton"
+          >
+            + Log Weight
+          </button>
+
+        </div>
+
+
+        <!-- WEIGHT SUMMARY -->
+
+        <div class="stats-grid">
+
+
+          <div class="stat-card">
+
+            <div class="stat-header">
+              <span class="stat-icon">W</span>
+              <span>Current weight</span>
+            </div>
+
+            <div class="stat-value">
+              <span id="currentWeight">
+                —
+              </span>
+
+              <span class="unit">
+                kg
+              </span>
+            </div>
+
+          </div>
+
+
+          <div class="stat-card">
+
+            <div class="stat-header">
+              <span class="stat-icon">G</span>
+              <span>Goal weight</span>
+            </div>
+
+            <div class="stat-value">
+
+              <span id="goalWeightDisplay">
+                —
+              </span>
+
+              <span class="unit">
+                kg
+              </span>
+
+            </div>
+
+          </div>
+
+
+          <div class="stat-card">
+
+            <div class="stat-header">
+              <span class="stat-icon">↓</span>
+              <span>Weight lost</span>
+            </div>
+
+            <div class="stat-value">
+
+              <span id="weightLost">
+                0
+              </span>
+
+              <span class="unit">
+                kg
+              </span>
+
+            </div>
+
+          </div>
+
+
+          <div class="stat-card">
+
+            <div class="stat-header">
+              <span class="stat-icon">→</span>
+              <span>Remaining</span>
+            </div>
+
+            <div class="stat-value">
+
+              <span id="weightRemaining">
+                0
+              </span>
+
+              <span class="unit">
+                kg
+              </span>
+
+            </div>
+
+          </div>
+
+
+        </div>
+
+
+        <!-- GOAL PROGRESS -->
+
+        <div class="card">
+
+          <div class="section-header">
+
+            <h2>
+              Goal progress
+            </h2>
+
+            <strong id="weightProgressPercent">
+              0%
+            </strong>
+
+          </div>
+
+
+          <div class="progress-track large">
+
+            <div
+              id="weightProgress"
+              class="progress-fill"
+              style="width: 0%"
+            ></div>
+
+          </div>
+
+        </div>
+
+
+        <!-- WEIGHT HISTORY -->
+
+        <div class="card">
+
+          <div class="section-header">
+
+            <h2>
+              Weight history
+            </h2>
+
+          </div>
+
+
+          <div
+            id="weightHistory"
+            class="weight-history"
+          >
+
+            <div class="empty-state">
+              No weight entries yet.
+            </div>
+
+          </div>
+
+        </div>
+
+      </section>
+
+
+
+      <!-- ===================================================
+           SETTINGS
+      ==================================================== -->
+
+      <section
+        id="settingsPage"
+        class="page"
+      >
+
+        <div class="page-header">
+
+          <div>
+
+            <div class="eyebrow">
+              CALRI
+            </div>
+
+            <h1>
+              Settings
+            </h1>
+
+            <p class="muted">
+              Set your information and daily targets.
+            </p>
+
+          </div>
+
+        </div>
+
+
+        <!-- PROFILE -->
+
+        <form
+          id="settingsForm"
+          class="card"
+        >
+
+          <h2>
+            Your profile
+          </h2>
+
+
+          <div class="form-grid">
+
+
+            <label>
+
+              Name
+
+              <input
+                id="name"
+                name="name"
+                type="text"
+                placeholder="Your name"
+              >
+
+            </label>
+
+
+            <label>
+
+              Age
+
+              <input
+                id="age"
+                name="age"
+                type="number"
+                min="1"
+                max="120"
+                placeholder="Age"
+              >
+
+            </label>
+
+
+            <label>
+
+              Sex
+
+              <select
+                id="sex"
+                name="sex"
+              >
+
+                <option value="">
+                  Select
+                </option>
+
+                <option value="female">
+                  Female
+                </option>
+
+                <option value="male">
+                  Male
+                </option>
+
+              </select>
+
+            </label>
+
+
+            <label>
+
+              Height (cm)
+
+              <input
+                id="height"
+                name="height"
+                type="number"
+                min="50"
+                max="250"
+                step="0.1"
+                placeholder="Height"
+              >
+
+            </label>
+
+
+            <label>
+
+              Current weight (kg)
+
+              <input
+                id="weight"
+                name="weight"
+                type="number"
+                min="1"
+                max="500"
+                step="0.1"
+                placeholder="Weight"
+              >
+
+            </label>
+
+
+            <label>
+
+              Goal weight (kg)
+
+              <input
+                id="goalWeight"
+                name="goalWeight"
+                type="number"
+                min="1"
+                max="500"
+                step="0.1"
+                placeholder="Goal weight"
+              >
+
+            </label>
+
+
+          </div>
+
+
+          <label>
+
+            Activity level
+
+            <select
+              id="activity"
+              name="activity"
+            >
+
+              <option value="">
+                Select activity level
+              </option>
+
+              <option value="sedentary">
+                Sedentary — little exercise
+              </option>
+
+              <option value="light">
+                Lightly active — exercise 1–3 days/week
+              </option>
+
+              <option value="moderate">
+                Moderately active — exercise 3–5 days/week
+              </option>
+
+              <option value="very">
+                Very active — exercise 6–7 days/week
+              </option>
+
+              <option value="extra_active">
+                Extra active — very hard exercise / physical job
+              </option>
+
+            </select>
+
+          </label>
+
+
+          <label>
+
+            Daily calorie deficit
+
+            <input
+              id="deficit"
+              name="deficit"
+              type="number"
+              min="0"
+              max="2000"
+              step="50"
+              value="500"
+            >
+
+          </label>
+
+
+          <div class="small-note">
+
+            Your calorie target is calculated as:
+
+            <strong>
+              TDEE − calorie deficit
+            </strong>
+
+          </div>
+
+
+          <!-- PROTEIN -->
+
+          <h2 class="settings-section-title">
+            Protein target
+          </h2>
+
+
+          <label>
+
+            Protein calculation
+
+            <select
+              id="proteinMethod"
+              name="proteinMethod"
+            >
+
+              <option value="current">
+                1.6 g per kg of current weight
+              </option>
+
+              <option value="goal">
+                1.6 g per kg of goal weight
+              </option>
+
+              <option value="custom">
+                Custom protein target
+              </option>
+
+            </select>
+
+          </label>
+
+
+          <label
+            id="customProteinWrapper"
+            class="hidden"
+          >
+
+            Custom protein target (g)
+
+            <input
+              id="customProtein"
+              name="customProtein"
+              type="number"
+              min="0"
+              max="500"
+              step="1"
+              placeholder="Protein grams"
+            >
+
+          </label>
+
+
+          <button
+            type="submit"
+            class="primary-button"
+          >
+            Save profile
+          </button>
+
+        </form>
+
+
+        <!-- CALCULATED TARGETS -->
+
+        <div class="card">
+
+          <h2>
+            Your daily targets
+          </h2>
+
+
+          <div class="target-list">
+
+
+            <div>
+
+              <span>
+                BMR
+              </span>
+
+              <strong id="bmrValue">
+                —
+              </strong>
+
+            </div>
+
+
+            <div>
+
+              <span>
+                TDEE
+              </span>
+
+              <strong id="tdeeValue">
+                —
+              </strong>
+
+            </div>
+
+
+            <div>
+
+              <span>
+                Calorie target
+              </span>
+
+              <strong id="calorieTargetValue">
+                —
+              </strong>
+
+            </div>
+
+
+            <div>
+
+              <span>
+                Protein target
+              </span>
+
+              <strong id="proteinTargetValue">
+                —
+              </strong>
+
+            </div>
+
+
+          </div>
+
+        </div>
+
+
+        <!-- APPEARANCE -->
+
+        <div class="card">
+
+          <h2>
+            Appearance
+          </h2>
+
+
+          <label>
+
+            Theme
+
+            <select id="theme">
+
+              <option value="default">
+                Calri Green
+              </option>
+
+              <option value="blue">
+                Blue
+              </option>
+
+              <option value="purple">
+                Purple
+              </option>
+
+              <option value="rose">
+                Rose
+              </option>
+
+              <option value="orange">
+                Orange
+              </option>
+
+            </select>
+
+          </label>
+
+
+          <button
+            type="button"
+            class="secondary-button"
+            id="darkModeButton"
+          >
+            Toggle dark mode
+          </button>
+
+        </div>
+
+
+        <!-- DATA -->
+
+        <div class="card">
+
+          <h2>
+            Data
+          </h2>
+
+          <p class="muted">
+            Your Calri data is saved locally and
+            synchronized with your Google Sheet.
+          </p>
+
+
+          <button
+            type="button"
+            class="secondary-button"
+            id="syncButton"
+          >
+            Sync with Google Sheets
+          </button>
+
+        </div>
+
+      </section>
+
+    </main>
+
+  </div>
+
+
+
+  <!-- =====================================================
+       ADD MEAL MODAL
+  ====================================================== -->
+
+  <div
+    id="mealModal"
+    class="modal hidden"
+    aria-hidden="true"
+  >
+
+    <div class="modal-box">
+
+      <div class="modal-header">
+
+        <div>
+
+          <div class="eyebrow">
+            ADD MEAL
+          </div>
+
+          <h2>
+            Log a meal
+          </h2>
+
+        </div>
+
+
+        <button
+          type="button"
+          class="close-button"
+          data-close-modal="mealModal"
+          aria-label="Close"
+        >
+          ×
+        </button>
+
+      </div>
+
+
+      <form id="mealForm">
+
+        <input
+          id="mealId"
+          type="hidden"
+        >
+
+
+        <label>
+
+          Date
+
+          <input
+            id="mealDate"
+            type="date"
+            required
+          >
+
+        </label>
+
+
+        <label>
+
+          Meal name
+
+          <input
+            id="mealName"
+            type="text"
+            placeholder="Breakfast, lunch, dinner..."
+            required
+          >
+
+        </label>
+
+
+        <label>
+
+          Description
+
+          <textarea
+            id="mealDescription"
+            placeholder="What did you eat?"
+          ></textarea>
+
+        </label>
+
+
+        <div class="form-grid">
+
+
+          <label>
+
+            Calories
+
+            <input
+              id="mealCalories"
+              type="number"
+              min="0"
+              step="1"
+              placeholder="kcal"
+              required
+            >
+
+          </label>
+
+
+          <label>
+
+            Protein (g)
+
+            <input
+              id="mealProtein"
+              type="number"
+              min="0"
+              step="0.1"
+              placeholder="grams"
+              required
+            >
+
+          </label>
+
+
+          <label>
+
+            Carbs (g)
+
+            <input
+              id="mealCarbs"
+              type="number"
+              min="0"
+              step="0.1"
+              placeholder="grams"
+              required
+            >
+
+          </label>
+
+        </div>
+
+
+        <button
+          type="submit"
+          class="primary-button"
+        >
+          Save meal
+        </button>
+
+
+        <button
+          type="button"
+          class="secondary-button"
+          data-close-modal="mealModal"
+        >
+          Cancel
+        </button>
+
+      </form>
+
+    </div>
+
+  </div>
+
+
+
+  <!-- =====================================================
+       WEIGHT MODAL
+  ====================================================== -->
+
+  <div
+    id="weightModal"
+    class="modal hidden"
+    aria-hidden="true"
+  >
+
+    <div class="modal-box">
+
+      <div class="modal-header">
+
+        <div>
+
+          <div class="eyebrow">
+            WEIGHT
+          </div>
+
+          <h2>
+            Log your weight
+          </h2>
+
+        </div>
+
+
+        <button
+          type="button"
+          class="close-button"
+          data-close-modal="weightModal"
+          aria-label="Close"
+        >
+          ×
+        </button>
+
+      </div>
+
+
+      <form id="weightForm">
+
+        <label>
+
+          Date
+
+          <input
+            id="weightDate"
+            type="date"
+            required
+          >
+
+        </label>
+
+
+        <label>
+
+          Weight (kg)
+
+          <input
+            id="weightInput"
+            type="number"
+            min="1"
+            max="500"
+            step="0.1"
+            placeholder="e.g. 69.7"
+            required
+          >
+
+        </label>
+
+
+        <button
+          type="submit"
+          class="primary-button"
+        >
+          Save weight
+        </button>
+
+
+        <button
+          type="button"
+          class="secondary-button"
+          data-close-modal="weightModal"
+        >
+          Cancel
+        </button>
+
+      </form>
+
+    </div>
+
+  </div>
+
+
+
+  <!-- =====================================================
+       STATUS MESSAGE
+  ====================================================== -->
+
+  <div
+    id="toast"
+    class="toast hidden"
+    role="status"
+    aria-live="polite"
+  ></div>
+
+
+
+  <!-- =====================================================
+       JAVASCRIPT
+  ====================================================== -->
+
+  <script src="app.js"></script>
+
+</body>
+</html>
