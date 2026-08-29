@@ -572,7 +572,6 @@
             </div>
 
             <div class="stat-value">
-
               <span id="currentWeight">
                 —
               </span>
@@ -580,7 +579,6 @@
               <span class="unit">
                 kg
               </span>
-
             </div>
 
           </div>
@@ -1172,7 +1170,7 @@
           </div>
 
           <h2>
-            Log a meal
+            Log your meals
           </h2>
 
         </div>
@@ -1190,181 +1188,89 @@
       </div>
 
 
-      <form id="mealForm">
+      <!-- DATE -->
+
+      <label>
+
+        Date
 
         <input
-          id="mealId"
-          type="hidden"
+          id="mealDate"
+          type="date"
+          required
         >
 
-
-        <!-- DATE -->
-
-        <label>
-
-          Date
-
-          <input
-            id="mealDate"
-            type="date"
-            required
-          >
-
-        </label>
+      </label>
 
 
-        <!-- MEAL NAME -->
+      <!-- CHATGPT ORGANIZER -->
 
-        <label>
+      <div class="chatgpt-organizer">
 
-          Meal name
-
-          <input
-            id="mealName"
-            type="text"
-            placeholder="Breakfast, lunch, dinner..."
-            required
-          >
-
-        </label>
+        <div class="eyebrow">
+          CHATGPT MEAL ORGANIZER
+        </div>
 
 
-        <!-- DESCRIPTION -->
-
-        <label>
-
-          Description
-
-          <textarea
-            id="mealDescription"
-            placeholder="What did you eat?"
-          ></textarea>
-
-        </label>
+        <h2>
+          Paste your meal breakdown
+        </h2>
 
 
-        <!-- =================================================
-             CHATGPT MEAL ORGANIZER
-        ================================================== -->
-
-        <div class="ai-organizer-box">
-
-          <div class="eyebrow">
-            CHATGPT MEAL ORGANIZER
-          </div>
-
-          <h3>
-            Paste your meal breakdown
-          </h3>
-
-          <p class="muted">
-            Paste the nutrition breakdown from ChatGPT
-            and Calri will automatically organize the
-            meals and add them to your log.
-          </p>
+        <p class="muted">
+          Paste the nutrition breakdown from ChatGPT
+          and Calri will automatically organize each
+          meal and add it to your log.
+        </p>
 
 
-          <textarea
-            id="chatGPTMealText"
-            placeholder="Example:
+        <textarea
+          id="chatGPTMealText"
+          rows="10"
+          placeholder="Example:
 
 Breakfast
 
-100g white rice — 130 kcal — 2.7g protein — 28g carbs
-2 eggs — 140 kcal — 12g protein — 1g carbs
+2 eggs
+100g rice
+Coffee
+
+— 420 kcal — 24 g protein — 45 g carbs
 
 Lunch
 
-100g rice — 130 kcal — 2.7g protein — 28g carbs
-100g beef broccoli — 180 kcal — 20g protein — 8g carbs"
-          ></textarea>
+100g beef broccoli
+100g rice
+1 fried chicken wing
 
-
-          <button
-            type="button"
-            class="secondary-button"
-            id="organizeChatGPTMeals"
-          >
-            Organize & Add Meals
-          </button>
-
-        </div>
-
-
-        <!-- =================================================
-             MANUAL NUTRITION ENTRY
-        ================================================== -->
-
-        <div class="form-grid">
-
-
-          <label>
-
-            Calories
-
-            <input
-              id="mealCalories"
-              type="number"
-              min="0"
-              step="1"
-              placeholder="kcal"
-              required
-            >
-
-          </label>
-
-
-          <label>
-
-            Protein (g)
-
-            <input
-              id="mealProtein"
-              type="number"
-              min="0"
-              step="0.1"
-              placeholder="grams"
-              required
-            >
-
-          </label>
-
-
-          <label>
-
-            Carbs (g)
-
-            <input
-              id="mealCarbs"
-              type="number"
-              min="0"
-              step="0.1"
-              placeholder="grams"
-              required
-            >
-
-          </label>
-
-        </div>
-
-
-        <button
-          type="submit"
-          class="primary-button"
-        >
-          Save meal
-        </button>
+— 650 kcal — 42 g protein — 55 g carbs"
+        ></textarea>
 
 
         <button
           type="button"
-          class="secondary-button"
-          data-close-modal="mealModal"
+          class="primary-button"
+          id="organizeChatGPTMeals"
         >
-          Cancel
+          Organize &amp; Add Meals
         </button>
 
-      </form>
+
+        <div class="small-note">
+          Calri will detect each meal and its nutrition
+          information from the breakdown you paste.
+        </div>
+
+      </div>
+
+
+      <button
+        type="button"
+        class="secondary-button"
+        data-close-modal="mealModal"
+      >
+        Cancel
+      </button>
 
     </div>
 
